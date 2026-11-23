@@ -8,7 +8,7 @@ Planificador setmanal de tasques de casa (Robert i Emma) amb punts. Les dades vi
 - **Punts**: cada tasca val uns punts. Si a algú li tocava una tasca i la fa l'altre, queda "fet per Emma" i a qui li tocava li surt que **deu aquests punts**, amb suggeriments de tasques per compensar. Les tasques extres (no planificades) també sumen a favor.
 - **✅ Registrar**: registrar a mà el que s'ha fet (qui, quan, nota), o una cosa que no és al catàleg amb els punts que vulguis.
 - **📊 Marcador**: punts per mes, últimes setmanes i per tasca.
-- **⚙️ Tasques**: punts de cada tasca i tasques fixes (de qui + quins dies; "Rotació" alterna cada setmana: setmanes parells Robert, senars Emma).
+- **⚙️ Tasques**: editar/esborrar tasques, punts, de qui són (Robert / Emma / Tots dos / 🎲 Repartir / 🔄 Rotació), cops per setmana i màxim per setmana. Les de **Repartir** l'app les reparteix sola cada setmana en dos paquets amb els mateixos punts (es poden canviar a mà o tornar a repartir).
 
 ## Notion
 
@@ -26,7 +26,7 @@ Variables d'entorn (Settings → Environment Variables, o `vercel env add`):
 
 - `NOTION_TOKEN` — token de la integració "tasques" (Tasques de la llar + Historial)
 - `NOTION_TOKEN_PLAN` — token de la integració "planning" (Planificació setmanal). Opcional: si no hi és, s'usa `NOTION_TOKEN`
-- `APP_PIN` — PIN que es demana el primer cop a cada dispositiu (opcional però recomanat)
+- `APP_PIN` — opcional: si hi és, l'app demana aquest PIN el primer cop a cada dispositiu (ara mateix no està posat)
 
 Desplegar: `vercel --prod`
 

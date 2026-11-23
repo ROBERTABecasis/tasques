@@ -158,6 +158,8 @@ input,select,textarea{font:inherit;color:inherit}
 .daypick button{width:26px;height:24px;border-radius:4px;font-size:11px;color:var(--faint);border:1px solid var(--line)}
 .daypick button.on{background:var(--text);color:#fff;border-color:var(--text)}
 .table-wrap{overflow-x:auto}
+.name-input{min-width:190px;width:100%;border-color:transparent;background:transparent;font-weight:500}
+.name-input:hover{border-color:var(--line);background:#fff}
 
 /* Marcador mensual */
 .months{display:flex;gap:4px;overflow-x:auto;margin-bottom:14px;scrollbar-width:none}

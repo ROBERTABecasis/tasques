@@ -87,7 +87,7 @@ async function api(method, path, body) {
 async function load() {
   try {
     const d = await api("GET", "data");
-    if (S.pending === 0) { S.data = d; S.needPin = false; render(); refreshSheet(); }
+    if (S.pending === 0) { S.data = d; S.needPin = false; render(); refreshSheet(); ensureSplit(); }
   } catch (e) {
     if (!S.data && !S.needPin) document.getElementById("app").innerHTML = `<div class="empty">No s'han pogut carregar les dades.<br><small>${esc(e.message)}</small></div>`;
   }
@@ -148,6 +148,83 @@ function removePlan(id, silent) {
     silent ? null : "Tret de la setmana"
   );
 }
+function patchPlan(id, who) {
+  return mutate(
+    (d) => { const p = d.plan.find((x) => x.id === id); if (p) p.who = who; },
+    () => api("PATCH", "plan", { id, who }),
+    `🔁 Ara és de ${who}`
+  );
+}
+function deleteTask(id) {
+  const t = taskById(id);
+  return mutate(
+    (d) => { d.tasks = d.tasks.filter((x) => x.id !== id); },
+    () => api("DELETE", "task?id=" + encodeURIComponent(id)),
+    `🗑️ “${t.name}” esborrada (és a la paperera de Notion)`
+  );
+}
+
+// ───────────── repartiment automàtic ─────────────
+// Les tasques amb "De qui" = Repartir es reparteixen cada setmana en dos paquets amb els mateixos punts.
+// El repartiment es desa a Notion (Planificació, Auto = sí) i després es pot canviar a mà.
+const autoTasks = () => S.data.tasks.filter((t) => t.fixedWho === "Repartir");
+const weekTimes = (t) => Math.min(t.fixedTimes || 1, t.maxWeek || 99);
+
+function proposeSplit(start) {
+  const wk = iso(start), prevWk = iso(addDays(start, -7));
+  const load = { Robert: 0, Emma: 0 };
+  const add = (who, w) => { for (const P of PEOPLE) if (who === P || who === "Els dos") load[P] += w; };
+  // Punts que ja té cadascú: tasques fixes + planificades a mà aquesta setmana
+  for (const t of S.data.tasks) {
+    if (!t.fixedWho || t.fixedWho === "Repartir") continue;
+    add(t.fixedWho === "Rotació" ? rotationWho(start) : t.fixedWho, taskPts(t) * weekTimes(t));
+  }
+  for (const p of S.data.plan) if (p.week === wk && !p.auto) add(p.who, taskPts(taskById(p.taskId) || taskByName(p.name)) * (p.times || 1));
+
+  const lastWho = (t) => S.data.plan.find((p) => p.week === prevWk && p.auto && (p.taskId === t.id || norm(p.name) === norm(t.name)))?.who;
+  const firstPick = rotationWho(start); // en cas d'empat, alterna cada setmana
+  // les que ja estan planificades a mà aquesta setmana no es tornen a repartir
+  const manual = (t) => S.data.plan.some((p) => p.week === wk && !p.auto && ((p.taskId && p.taskId === t.id) || norm(p.name) === norm(t.name)));
+  return autoTasks()
+    .filter((t) => !manual(t))
+    .map((t) => ({ t, times: weekTimes(t), w: taskPts(t) * weekTimes(t) }))
+    .sort((a, b) => b.w - a.w || a.t.name.localeCompare(b.t.name))
+    .map(({ t, times, w }) => {
+      // qui en porta menys; si la setmana passada ja la va fer, una mica de penalització perquè vagi variant
+      const score = (P) => load[P] + (lastWho(t) === P ? w * 0.6 : 0) + (P === firstPick ? 0 : 0.01);
+      const who = score("Robert") <= score("Emma") ? "Robert" : "Emma";
+      load[who] += w;
+      return { taskId: t.id, name: t.name, who, times };
+    });
+}
+
+function saveSplit(start, replace) {
+  const week = iso(start);
+  const items = proposeSplit(start);
+  S.splitting = week;
+  return mutate(
+    (d) => {
+      if (replace) d.plan = d.plan.filter((p) => !(p.week === week && p.auto));
+      for (const it of items) d.plan.push({ id: tmpId(), ...it, week, auto: true });
+    },
+    () => api("POST", "plan", { week, auto: true, items, replace: !!replace }).finally(() => { S.splitting = null; }),
+    replace ? "🎲 Setmana repartida de nou" : "🎲 Tasques de la setmana repartides"
+  );
+}
+
+// Si la setmana actual (o una de futura) encara no té repartiment, el fa sol
+const autoTried = new Set();
+function ensureSplit() {
+  const week = iso(S.week);
+  if (!S.data || S.pending || autoTried.has(week) || !autoTasks().length) return;
+  if (week < iso(mondayOf(new Date()))) return;
+  if (S.data.plan.some((p) => p.week === week && p.auto)) return;
+  if (S.data.warnings?.some((w) => w.startsWith("plan:"))) return;
+  autoTried.add(week);
+  if (!proposeSplit(S.week).length) return; // tot ja planificat a mà
+  saveSplit(S.week, false);
+}
+
 function patchTask(id, changes) {
   return mutate(
     (d) => Object.assign(d.tasks.find((t) => t.id === id), changes),
@@ -164,14 +241,16 @@ function computeWeek(start) {
   const asg = [];
 
   for (const t of S.data.tasks) {
-    if (!t.fixedWho) continue;
+    if (!t.fixedWho || t.fixedWho === "Repartir") continue;
+    // Si aquesta setmana ja s'ha planificat a mà, mana la planificació
+    if (S.data.plan.some((p) => inWeek(p.week) && !p.auto && ((p.taskId && p.taskId === t.id) || norm(p.name) === norm(t.name)))) continue;
     const rotation = t.fixedWho === "Rotació";
     asg.push({ key: `fix:${t.id}`, fixed: true, rotation, taskId: t.id, name: t.name, who: rotation ? rotationWho(start) : t.fixedWho, times: t.fixedTimes || 1 });
   }
   for (const p of S.data.plan) {
     if (!inWeek(p.week)) continue;
     const t = taskById(p.taskId) || taskByName(p.name);
-    asg.push({ key: p.id, planId: p.id, taskId: t?.id || p.taskId, name: p.name, who: p.who, times: p.times || 1 });
+    asg.push({ key: p.id, planId: p.id, auto: !!p.auto, taskId: t?.id || p.taskId, name: p.name, who: p.who, times: p.times || 1 });
   }
   for (const a of asg) {
     const t = taskById(a.taskId) || taskByName(a.name);
@@ -285,7 +364,9 @@ function weekView() {
     <h2>Setmana ${isoWeek(S.week)} · ${label}</h2>
     <button class="icon-btn" data-act="wk" data-d="7" title="Setmana següent">›</button>
     ${isThis ? "" : `<button class="btn" data-act="wk" data-d="0">Aquesta setmana</button>`}
+    ${autoTasks().length && W.first >= iso(mondayOf(new Date())) ? `<button class="btn" data-act="resplit" style="margin-left:auto">🎲 Tornar a repartir</button>` : ""}
   </div>
+  ${S.splitting === W.first ? `<div class="callout"><div class="ci">🎲</div><div class="cb">Repartint les tasques de la setmana…</div></div>` : ""}
   <div class="scores">${PEOPLE.map((P) => scoreCard(P, W)).join("")}</div>
   ${callouts(W)}
   <div class="people">
@@ -363,7 +444,7 @@ function asgRow(a) {
     </div>
     <div class="right">
       <span class="pts">${fmtPts(a.points)}${many ? " ×" + a.times : ""}</span>
-      ${a.fixed ? `<span class="pts" title="${a.rotation ? "Rotació" : "Fixa"}">${a.rotation ? "🔄" : "📌"}</span>` : ""}
+      ${a.fixed ? `<span class="pts" title="${a.rotation ? "Rotació" : "Fixa"}">${a.rotation ? "🔄" : "📌"}</span>` : a.auto ? `<span class="pts" title="Repartiment automàtic">🎲</span>` : ""}
     </div>
   </div>`;
 }
@@ -494,24 +575,30 @@ function statsView() {
 // ── Catàleg de tasques ──
 function tasksView() {
   const list = S.data.tasks.slice().sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.name.localeCompare(b.name));
+  const W = computeWeek(mondayOf(new Date()));
+  const WHO_OPTS = [["", "—"], ["Robert", "Robert"], ["Emma", "Emma"], ["Repartir", "🎲 Repartir"], ["Rotació", "🔄 Rotació"], ["Els dos", "Tots dos"]];
   return `
-  <div class="callout"><div class="ci">📌</div><div class="cb">
-    Les <b>tasques fixes</b> s'assignen soles cada setmana. Tria de qui són i quants cops a la setmana toquen (el dia el tries quan la fas).
-    <b>Màx/setm.</b> limita quants cops es pot fer i comptar cada setmana (bany 1, compra 2, llit 7…); buit = sense límit.
-    <b>Rotació</b> alterna cada setmana: setmanes parells Robert, senars Emma.
+  <div class="callout"><div class="ci">⚙️</div><div class="cb">
+    <b>De qui</b>: <b>Robert</b>/<b>Emma</b>/<b>Tots dos</b> = sempre de la mateixa persona ·
+    <b>🎲 Repartir</b> = l'app la reparteix cada setmana perquè els dos tingueu els mateixos punts ·
+    <b>🔄 Rotació</b> = alterna cada setmana · <b>—</b> = no surt a la setmana (es pot fer igualment com a extra).<br>
+    <b>Cops/setm.</b> quants cops toca · <b>Màx/setm.</b> quants cops es pot fer com a màxim (buit = sense límit).
+    Els canvis de <b>Repartir</b> s'apliquen a la setmana vinent, o ara mateix amb 🎲 Tornar a repartir.
+    <div style="margin-top:6px;color:var(--muted)">Aquesta setmana: Robert <b>${fmtPts(W.stats.Robert.planned)}</b> · Emma <b>${fmtPts(W.stats.Emma.planned)}</b></div>
   </div></div>
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>Fixa de</th><th>Cops/setm.</th><th title="Quants cops es pot fer com a màxim cada setmana (buit = sense límit)">Màx/setm.</th><th>Última</th></tr></thead>
+    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>De qui</th><th>Cops/setm.</th><th title="Quants cops es pot fer com a màxim cada setmana (buit = sense límit)">Màx/setm.</th><th>Última</th><th></th></tr></thead>
     <tbody>${list.map((t) => `<tr>
-      <td>${esc(t.name)}</td>
-      <td><span class="tag gray">${esc(t.category || "—")}</span></td>
+      <td><input class="field name-input" value="${esc(t.name)}" data-chg="name" data-id="${t.id}"></td>
+      <td><select class="field" data-chg="category" data-id="${t.id}">${CATEGORIES.map((c) => `<option ${t.category === c ? "selected" : ""}>${c}</option>`).join("")}</select></td>
       <td><input class="field" type="number" min="0" max="20" step="0.5" value="${t.points ?? ""}" data-chg="points" data-id="${t.id}"></td>
       <td><select class="field" data-chg="fixedWho" data-id="${t.id}">
-        ${["", "Robert", "Emma", "Rotació", "Els dos"].map((o) => `<option value="${o}" ${(t.fixedWho || "") === o ? "selected" : ""}>${o || "—"}</option>`).join("")}
+        ${WHO_OPTS.map(([v, l]) => `<option value="${v}" ${(t.fixedWho || "") === v ? "selected" : ""}>${l}</option>`).join("")}
       </select></td>
       <td><input class="field" type="number" min="1" max="${t.maxWeek || 14}" step="1" value="${t.fixedWho ? Math.min(t.fixedTimes || 1, t.maxWeek || 14) : ""}" data-chg="fixedTimes" data-id="${t.id}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}></td>
       <td><input class="field" type="number" min="1" max="14" step="1" placeholder="—" value="${t.maxWeek ?? ""}" data-chg="maxWeek" data-id="${t.id}"></td>
       <td style="color:var(--faint);font-size:12px;white-space:nowrap">${t.lastDone ? `${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "—"}</td>
+      <td><button class="icon-btn" data-act="deltask" data-id="${t.id}" title="Esborrar la tasca">🗑️</button></td>
     </tr>`).join("")}</tbody>
   </table></div>
   <div class="section" style="margin-top:20px">
@@ -565,7 +652,7 @@ function asgSheet(st) {
   st.who ||= S.me || (a.who === "Els dos" ? "Robert" : a.who); // per defecte: qui fa servir l'app
   const futureWeek = W.first > today();
   let h = `<h4>${esc(a.name)}</h4>
-    <div class="sub">Toca a ${esc(a.who === "Els dos" ? "tots dos" : a.who)} · ${a.times > 1 ? `${a.done.length}/${a.times} cops · ` : ""}${fmtPts(a.points)}${a.fixed ? (a.rotation ? " · 🔄 rotació" : " · 📌 fixa") : ""}</div>`;
+    <div class="sub">Toca a ${esc(a.who === "Els dos" ? "tots dos" : a.who)} · ${a.times > 1 ? `${a.done.length}/${a.times} cops · ` : ""}${fmtPts(a.points)}${a.fixed ? (a.rotation ? " · 🔄 rotació" : " · 📌 fixa") : a.auto ? " · 🎲 repartida" : ""}</div>`;
   if (!a.complete && !futureWeek) {
     h += `<div class="sheet-label">Quin dia s'ha fet?</div>${dayChips(st, W)}
       <div class="sheet-label">Qui l'ha fet?</div>${whoSeg(st)}
@@ -646,7 +733,7 @@ function logItemSheet(st) {
 const ACT = {
   me: (d) => { S.me = d.who; localStorage.setItem("me", d.who); S.logWho = null; render(); },
   tab: (d) => { S.tab = d.tab; localStorage.setItem("tab", d.tab); render(); window.scrollTo(0, 0); },
-  wk: (d) => { S.week = +d.d === 0 ? mondayOf(new Date()) : addDays(S.week, +d.d); render(); },
+  wk: (d) => { S.week = +d.d === 0 ? mondayOf(new Date()) : addDays(S.week, +d.d); render(); ensureSplit(); },
   month: (d) => { S.month = d.m; render(); },
   close: (d, el, e) => { if (e.target === el) closeSheet(); },
   pin: () => { S.pin = document.getElementById("pin").value.trim(); localStorage.setItem("pin", S.pin); S.needPin = false; document.getElementById("app").innerHTML = `<div class="loading">Carregant…</div>`; load(); },
@@ -670,10 +757,15 @@ const ACT = {
   unplan: (d) => { closeSheet(); removePlan(d.id); },
   reassign: (d) => {
     const a = S.cur.asg.find((x) => x.key === d.key);
-    const p = S.data.plan.find((x) => x.id === a.planId);
     closeSheet();
-    removePlan(a.planId, true);
-    addPlan({ ...p, who: d.who });
+    patchPlan(a.planId, d.who);
+  },
+  resplit: () => {
+    if (confirm("Tornar a repartir les tasques d'aquesta setmana?\nEs desfaran els canvis que hàgiu fet al repartiment (el que ja està fet es manté).")) saveSplit(S.week, true);
+  },
+  deltask: (d) => {
+    const t = taskById(d.id);
+    if (confirm(`Esborrar “${t.name}”?\nAnirà a la paperera de Notion (es pot recuperar des d'allà). L'historial es manté.`)) deleteTask(d.id);
   },
   comp: (d) => {
     const t = taskById(d.id);
@@ -724,6 +816,8 @@ document.addEventListener("change", (e) => {
   const el = e.target.closest("[data-chg]");
   if (el) {
     const v = el.value, id = el.dataset.id;
+    if (el.dataset.chg === "name") { if (v.trim() && v.trim() !== taskById(id).name) patchTask(id, { name: v.trim() }); else el.value = taskById(id).name; }
+    if (el.dataset.chg === "category") patchTask(id, { category: v });
     if (el.dataset.chg === "points") patchTask(id, { points: v === "" ? null : Number(v) });
     if (el.dataset.chg === "fixedWho") patchTask(id, v ? { fixedWho: v, fixedTimes: taskById(id).fixedTimes || 1 } : { fixedWho: null });
     if (el.dataset.chg === "fixedTimes") patchTask(id, { fixedTimes: Math.max(1, Math.min(taskById(id).maxWeek || 14, parseInt(v, 10) || 1)) });

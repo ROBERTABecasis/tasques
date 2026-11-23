@@ -1,4 +1,4 @@
-import { DS, queryAll, handler, httpError, title, text, select, date, num, relation } from "./_notion.js";
+import { DS, queryAll, handler, httpError, title, text, select, date, num, relation, checkbox } from "./_notion.js";
 
 // GET /api/data → catàleg de tasques, planificació i historial
 export default handler(async (req) => {
@@ -45,6 +45,7 @@ export default handler(async (req) => {
         who: select(pg, "Qui"),
         week: date(pg, "Setmana"),
         times: num(pg, "Cops"),
+        auto: checkbox(pg, "Auto"),
       }))
       .filter((e) => e.week && e.who),
     updated: new Date().toISOString(),
