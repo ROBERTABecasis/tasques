@@ -1,4 +1,8 @@
-name: Sync i publica dashboard
+name: Sync Notion (darrera vegada fet → historial)
+
+# L'app ara viu a Vercel i escriu directament a Notion.
+# Aquest workflow només registra a l'Historial les tasques que s'hagin marcat
+# a mà a Notion (camp "Darrera vegada fet"), per si algú ho fa des d'allà.
 
 on:
   schedule:
@@ -7,41 +11,16 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  sync:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Sync amb Notion i genera dades
+      - name: Sync amb Notion
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
         run: python sync_and_render.py
-
-      - name: Preparar site
-        run: |
-          mkdir -p _site
-          cp index.html _site/
-          cp data.json _site/
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: '_site'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4

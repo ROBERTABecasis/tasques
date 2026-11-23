@@ -1,0 +1,8 @@
+{
+  "name": "tasques-llar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "mock": "node dev/mock-server.mjs"
+  }
+}

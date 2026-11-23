@@ -1,0 +1,7 @@
+.vercel/
+.claude/
+data.json
+node_modules/
+
+.vercel
+.env*

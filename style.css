@@ -1,0 +1,167 @@
+/* Estil inspirat en Notion */
+:root{
+  --text:#37352f; --muted:rgba(55,53,47,.65); --faint:rgba(55,53,47,.4);
+  --line:rgba(55,53,47,.09); --hover:rgba(55,53,47,.06); --bg:#fff; --side:#f7f7f5;
+  --r-bg:#d3e5ef; --r-tx:#183347; --r-solid:#337ea9;
+  --e-bg:#f5e0e9; --e-tx:#4c2337; --e-solid:#c14c8a;
+  --b-bg:#dbeddb; --b-tx:#1c3829; --b-solid:#448361;
+  --red-bg:#ffe2dd; --red-tx:#5d1715;
+  --yel-bg:#fdecc8; --yel-tx:#402c1b;
+  --gray-bg:#e3e2e0; --gray-tx:#32302c;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+
+.page{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+.loading,.empty{color:var(--faint);text-align:center;padding:60px 0}
+
+/* Capçalera de pàgina */
+.page-icon{font-size:56px;line-height:1;margin-bottom:6px}
+.page-title{font-size:34px;font-weight:700;letter-spacing:-.01em;margin-bottom:10px}
+.props{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted);font-size:13px;margin-bottom:18px;align-items:center}
+.prop{display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;background:var(--hover);border-radius:6px;padding:2px}
+.seg button{padding:2px 10px;border-radius:4px;font-size:13px;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(15,15,15,.1)}
+
+/* Pestanyes (views) */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{padding:6px 10px 8px;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--text);border-color:var(--text);font-weight:500}
+
+/* Tags de persona */
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:3px;font-size:12px;white-space:nowrap;line-height:1}
+.tag.Robert{background:var(--r-bg);color:var(--r-tx)}
+.tag.Emma{background:var(--e-bg);color:var(--e-tx)}
+.tag.Els\ dos,.tag.both{background:var(--b-bg);color:var(--b-tx)}
+.tag.gray{background:var(--gray-bg);color:var(--gray-tx)}
+.tag.red{background:var(--red-bg);color:var(--red-tx)}
+.tag.yel{background:var(--yel-bg);color:var(--yel-tx)}
+.pts{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Navegació de setmana */
+.weeknav{display:flex;align-items:center;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.weeknav h2{font-size:16px;font-weight:600;margin-right:6px}
+.btn{padding:3px 8px;border-radius:4px;color:var(--muted);font-size:13px;border:1px solid var(--line)}
+.btn:hover{background:var(--hover);color:var(--text)}
+.btn.primary{background:#2383e2;color:#fff;border-color:#2383e2}
+.btn.primary:hover{background:#0077d4}
+.icon-btn{width:26px;height:26px;border-radius:4px;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;font-size:16px}
+.icon-btn:hover{background:var(--hover)}
+
+/* Marcador setmanal */
+.scores{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.score{border:1px solid var(--line);border-radius:6px;padding:12px 14px;position:relative;overflow:hidden}
+.score .who{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--muted)}
+.score .dot{width:8px;height:8px;border-radius:50%}
+.score .big{font-size:28px;font-weight:700;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums}
+.score .big small{font-size:14px;font-weight:400;color:var(--faint)}
+.score .bar{height:4px;background:var(--hover);border-radius:2px;margin:8px 0 6px;overflow:hidden}
+.score .bar i{display:block;height:100%;border-radius:2px}
+.score .line{font-size:12px;color:var(--muted)}
+.score .line b{font-weight:600;color:var(--text)}
+.score.me{box-shadow:inset 0 0 0 1px rgba(35,131,226,.35)}
+
+/* Callouts */
+.callout{display:flex;gap:10px;padding:12px 14px;border-radius:6px;background:var(--side);margin-bottom:10px;font-size:14px}
+.callout.warn{background:#fbf3db}
+.callout.ok{background:#edf3ec}
+.callout .ci{font-size:18px;line-height:1.3}
+.callout .cb{flex:1;min-width:0}
+.suggest{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:4px;background:#fff;border:1px solid var(--line);font-size:13px}
+.chip:hover{background:var(--hover)}
+
+/* Tauler setmanal */
+.board{display:grid;grid-template-columns:repeat(8,minmax(150px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px}
+.col{background:var(--side);border-radius:6px;padding:8px 6px;min-height:120px;display:flex;flex-direction:column;gap:6px}
+.col.today{background:#eef4fb;box-shadow:inset 0 0 0 1px rgba(35,131,226,.25)}
+.col.any{background:#fbfaf8;border:1px dashed var(--line)}
+.col-h{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px 2px;font-size:13px;font-weight:600}
+.col-h span{font-weight:400;color:var(--faint);font-size:12px}
+.card{background:#fff;border-radius:5px;padding:7px 8px;box-shadow:rgba(15,15,15,.08) 0 0 0 1px,rgba(15,15,15,.06) 0 2px 4px;cursor:pointer;display:flex;flex-direction:column;gap:5px;transition:background .1s}
+.card:hover{background:#fafaf9}
+.card .t{font-size:13px;font-weight:500;line-height:1.3;display:flex;gap:6px;align-items:flex-start}
+.card .t .ck{flex-shrink:0;width:15px;height:15px;border-radius:3px;border:1.5px solid rgba(55,53,47,.35);margin-top:1px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff}
+.card.done .t .ck{background:#2383e2;border-color:#2383e2}
+.card.covered .t .ck{background:#d9730d;border-color:#d9730d}
+.card.done .t .n,.card.covered .t .n{text-decoration:line-through;color:var(--faint)}
+.card.missed{box-shadow:rgba(224,62,62,.35) 0 0 0 1px}
+.card.extra{background:transparent;box-shadow:none;border:1px dashed rgba(55,53,47,.2)}
+.card .m{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.add{color:var(--faint);font-size:13px;text-align:left;padding:4px 6px;border-radius:4px}
+.add:hover{background:var(--hover);color:var(--muted)}
+
+/* Registrar */
+.section{margin-bottom:26px}
+.section h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.form-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px;color:var(--muted);font-size:13px}
+.field{border:1px solid var(--line);border-radius:4px;padding:4px 8px;background:#fff;min-height:30px}
+.field:focus{outline:2px solid rgba(35,131,226,.4);border-color:transparent}
+.grid-tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:6px}
+.tbtn{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;border-radius:5px;border:1px solid var(--line);background:#fff;text-align:left;font-size:14px}
+.tbtn:hover{background:var(--hover)}
+.tbtn:active{transform:scale(.98)}
+.tbtn .sub{font-size:11px;color:var(--faint)}
+.list{border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .d{color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums;width:48px}
+.row .note{color:var(--faint);font-size:12px}
+
+/* Taula de tasques */
+.table{width:100%;border-collapse:collapse;font-size:14px}
+.table th{text-align:left;font-weight:400;color:var(--muted);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.table input[type=number]{width:56px}
+.daypick{display:inline-flex;gap:2px}
+.daypick button{width:26px;height:24px;border-radius:4px;font-size:11px;color:var(--faint);border:1px solid var(--line)}
+.daypick button.on{background:var(--text);color:#fff;border-color:var(--text)}
+.table-wrap{overflow-x:auto}
+
+/* Marcador mensual */
+.months{display:flex;gap:4px;overflow-x:auto;margin-bottom:14px;scrollbar-width:none}
+.months::-webkit-scrollbar{display:none}
+.bar-row{display:grid;grid-template-columns:150px 1fr 70px;gap:10px;align-items:center;margin-bottom:6px;font-size:13px}
+.bar-row .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.hbar{height:14px;border-radius:3px;background:var(--hover);display:flex;overflow:hidden}
+.hbar i{display:block;height:100%}
+.bar-row .c{text-align:right;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+
+/* Full inferior (popup) */
+.overlay{position:fixed;inset:0;background:rgba(15,15,15,.35);display:flex;align-items:flex-end;justify-content:center;z-index:50;animation:fade .12s}
+.sheet{background:#fff;width:100%;max-width:460px;border-radius:10px 10px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:85vh;overflow:auto;box-shadow:0 -4px 24px rgba(15,15,15,.15);animation:up .16s ease-out}
+@media(min-width:700px){.overlay{align-items:center}.sheet{border-radius:10px}}
+.sheet h4{font-size:16px;font-weight:600;margin-bottom:2px}
+.sheet .sub{color:var(--muted);font-size:13px;margin-bottom:12px}
+.menu{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.menu button{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:5px;text-align:left;font-size:14px}
+.menu button:hover{background:var(--hover)}
+.menu .danger{color:#e03e3e}
+.menu .sep{height:1px;background:var(--line);margin:4px 0}
+.search{width:100%;margin-bottom:8px}
+@keyframes fade{from{opacity:0}}
+@keyframes up{from{transform:translateY(20px);opacity:.6}}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);background:#2f2f2f;color:#fff;padding:9px 14px;border-radius:6px;font-size:13px;display:flex;gap:12px;align-items:center;transition:transform .2s;z-index:60;max-width:92vw}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.toast button{color:#7cc0ff;font-weight:500}
+.saving{position:fixed;top:10px;right:12px;font-size:12px;color:var(--faint)}
+
+.pin-box{max-width:280px;margin:80px auto;text-align:center}
+.pin-box input{width:100%;text-align:center;font-size:20px;letter-spacing:.3em;margin:14px 0}
+
+/* Mòbil: el tauler passa a llista de dies */
+@media(max-width:760px){
+  .page{padding:18px 14px 80px}
+  .page-icon{font-size:40px}
+  .page-title{font-size:26px}
+  .board{grid-template-columns:1fr;overflow:visible}
+  .col{min-height:0}
+  .bar-row{grid-template-columns:110px 1fr 56px}
+}

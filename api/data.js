@@ -1,0 +1,44 @@
+import { DS, queryAll, handler, httpError, title, text, select, multi, date, num, relation, checkbox } from "./_notion.js";
+
+// GET /api/data → catàleg de tasques, planificació i historial
+export default handler(async (req) => {
+  if (req.method !== "GET") throw httpError(405, "Mètode no permès");
+
+  const [tasks, log, plan] = await Promise.all([queryAll(DS.tasks), queryAll(DS.log), queryAll(DS.plan)]);
+
+  return {
+    tasks: tasks.map((pg) => ({
+      id: pg.id,
+      name: title(pg, "Tasca"),
+      category: select(pg, "Categoria"),
+      freq: select(pg, "Freqüència"),
+      points: num(pg, "Punts"),
+      fixedWho: select(pg, "Fixa de"),
+      fixedDays: multi(pg, "Dies fixos"),
+      lastDone: date(pg, "Darrera vegada fet"),
+      lastWho: select(pg, "Qui ho ha fet per ultim cop"),
+    })),
+    log: log
+      .map((pg) => ({
+        id: pg.id,
+        taskId: relation(pg, "Tasca")[0] || null,
+        name: title(pg, "Tasca feta"),
+        who: select(pg, "Qui"),
+        date: date(pg, "Data"),
+        points: num(pg, "Punts"),
+        note: text(pg, "Nota"),
+      }))
+      .filter((e) => e.date && e.who),
+    plan: plan
+      .map((pg) => ({
+        id: pg.id,
+        taskId: relation(pg, "Tasca")[0] || null,
+        name: title(pg, "Nom"),
+        who: select(pg, "Qui"),
+        date: date(pg, "Dia"),
+        anyDay: checkbox(pg, "Qualsevol dia"),
+      }))
+      .filter((e) => e.date && e.who),
+    updated: new Date().toISOString(),
+  };
+});

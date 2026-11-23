@@ -1,0 +1,6 @@
+dev/
+.claude/
+.github/
+sync_and_render.py
+dashboard-llar.zip
+data.json
