@@ -50,6 +50,22 @@ const taskByName = (n) => S.data.tasks.find((t) => norm(t.name) === norm(n));
 const taskPts = (t) => (t && typeof t.points === "number" ? t.points : 1);
 const logPts = (e) => (typeof e.points === "number" ? e.points : taskPts(taskById(e.taskId) || taskByName(e.name)));
 const rotationWho = (weekStart) => (isoWeek(weekStart) % 2 === 0 ? "Robert" : "Emma");
+// Registres d'una tasca dins la setmana d'una data
+function weekLogsOf(task, date) {
+  const a = iso(mondayOf(parse(date))), b = iso(addDays(mondayOf(parse(date)), 6));
+  return S.data.log.filter((e) => e.date >= a && e.date <= b && ((e.taskId && e.taskId === task.id) || norm(e.name) === norm(task.name)));
+}
+// Si la tasca ja ha arribat al "màxim per setmana" la setmana de `date`, retorna'n els registres
+function limitHit(task, date) {
+  if (!task?.maxWeek) return null;
+  const l = weekLogsOf(task, date);
+  return l.length >= task.maxWeek ? l : null;
+}
+function limitMsg(task, hit) {
+  return task.maxWeek === 1
+    ? `ja feta aquesta setmana (${short(hit[0].date)} · ${hit[0].who})`
+    : `ja s'ha fet ${task.maxWeek} cops aquesta setmana (el màxim)`;
+}
 const fits = (asgWho, logWho) => logWho === asgWho || logWho === "Els dos" || asgWho === "Els dos";
 
 // ───────────── API ─────────────
@@ -94,6 +110,9 @@ async function mutate(local, remote, msg, undo) {
 const tmpId = () => "tmp-" + Math.random().toString(36).slice(2);
 
 function logTask({ taskId, name, who, date, points, note }, silent) {
+  const t = taskById(taskId) || taskByName(name);
+  const hit = limitHit(t, date);
+  if (hit) return toast(`🚫 ${name}: ${limitMsg(t, hit)}`);
   const id = tmpId();
   return mutate(
     (d) => d.log.unshift({ id, taskId, name, who, date, points, note }),
@@ -112,6 +131,8 @@ function deleteLog(id, silent) {
   );
 }
 function addPlan({ taskId, name, who, week, times }, silent) {
+  const max = (taskById(taskId) || taskByName(name))?.maxWeek;
+  if (max) times = Math.min(times, max);
   const id = tmpId();
   return mutate(
     (d) => d.plan.push({ id, taskId, name, who, week, times }),
@@ -152,7 +173,11 @@ function computeWeek(start) {
     const t = taskById(p.taskId) || taskByName(p.name);
     asg.push({ key: p.id, planId: p.id, taskId: t?.id || p.taskId, name: p.name, who: p.who, times: p.times || 1 });
   }
-  for (const a of asg) { a.points = taskPts(taskById(a.taskId) || taskByName(a.name)); a.done = []; }
+  for (const a of asg) {
+    const t = taskById(a.taskId) || taskByName(a.name);
+    a.points = taskPts(t); a.done = [];
+    if (t?.maxWeek) a.times = Math.min(a.times, t.maxWeek);
+  }
 
   const logs = S.data.log.filter((e) => inWeek(e.date)).map((e) => ({ ...e, pts: logPts(e), used: false })).sort((a, b) => a.date.localeCompare(b.date));
   const same = (a, e) => (a.taskId && e.taskId === a.taskId) || norm(e.name) === norm(a.name);
@@ -378,11 +403,15 @@ function logView() {
     <h3>Què s'ha fet? Toca per registrar-ho</h3>
     ${cats.map((c) => `
       <div style="font-size:12px;color:var(--faint);margin:10px 0 6px">${c}</div>
-      <div class="grid-tasks">${byCat[c].sort((a, b) => a.name.localeCompare(b.name)).map((t) => `
-        <button class="tbtn" data-act="quicklog" data-id="${t.id}">
-          <span>${esc(t.name)}<br><span class="sub">${t.lastDone ? `últim: ${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "mai"}</span></span>
+      <div class="grid-tasks">${byCat[c].sort((a, b) => a.name.localeCompare(b.name)).map((t) => {
+        const hit = limitHit(t, date);
+        const used = t.maxWeek ? weekLogsOf(t, date).length : 0;
+        return `
+        <button class="tbtn" data-act="quicklog" data-id="${t.id}" ${hit ? "disabled" : ""}>
+          <span>${esc(t.name)}<br><span class="sub">${hit ? limitMsg(t, hit) : `${t.lastDone ? `últim: ${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "mai"}${t.maxWeek ? ` · ${used}/${t.maxWeek} setm.` : ""}`}</span></span>
           <span class="pts">${fmtPts(taskPts(t))}</span>
-        </button>`).join("")}</div>`).join("")}
+        </button>`;
+      }).join("")}</div>`).join("")}
   </div>
   <div class="section">
     <h3>Una altra cosa</h3>
@@ -468,10 +497,11 @@ function tasksView() {
   return `
   <div class="callout"><div class="ci">📌</div><div class="cb">
     Les <b>tasques fixes</b> s'assignen soles cada setmana. Tria de qui són i quants cops a la setmana toquen (el dia el tries quan la fas).
+    <b>Màx/setm.</b> limita quants cops es pot fer i comptar cada setmana (bany 1, compra 2, llit 7…); buit = sense límit.
     <b>Rotació</b> alterna cada setmana: setmanes parells Robert, senars Emma.
   </div></div>
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>Fixa de</th><th>Cops/setm.</th><th>Última</th></tr></thead>
+    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>Fixa de</th><th>Cops/setm.</th><th title="Quants cops es pot fer com a màxim cada setmana (buit = sense límit)">Màx/setm.</th><th>Última</th></tr></thead>
     <tbody>${list.map((t) => `<tr>
       <td>${esc(t.name)}</td>
       <td><span class="tag gray">${esc(t.category || "—")}</span></td>
@@ -479,7 +509,8 @@ function tasksView() {
       <td><select class="field" data-chg="fixedWho" data-id="${t.id}">
         ${["", "Robert", "Emma", "Rotació", "Els dos"].map((o) => `<option value="${o}" ${(t.fixedWho || "") === o ? "selected" : ""}>${o || "—"}</option>`).join("")}
       </select></td>
-      <td><input class="field" type="number" min="1" max="14" step="1" value="${t.fixedWho ? t.fixedTimes || 1 : ""}" data-chg="fixedTimes" data-id="${t.id}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}></td>
+      <td><input class="field" type="number" min="1" max="${t.maxWeek || 14}" step="1" value="${t.fixedWho ? Math.min(t.fixedTimes || 1, t.maxWeek || 14) : ""}" data-chg="fixedTimes" data-id="${t.id}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}></td>
+      <td><input class="field" type="number" min="1" max="14" step="1" placeholder="—" value="${t.maxWeek ?? ""}" data-chg="maxWeek" data-id="${t.id}"></td>
       <td style="color:var(--faint);font-size:12px;white-space:nowrap">${t.lastDone ? `${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "—"}</td>
     </tr>`).join("")}</tbody>
   </table></div>
@@ -573,9 +604,21 @@ function pickSheet(st) {
   return `${head}
     <input class="field search" id="search" placeholder="Busca o escriu una tasca nova…" autocomplete="off">
     <div class="menu" id="picklist">
-      ${tasks.map((t) => `<button data-act="pickone" data-id="${t.id}" data-name="${esc(norm(t.name))}"><span style="flex:1">${esc(t.name)}</span><span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}
+      ${tasks.map((t) => {
+        const why = pickBlocked(t, st, W);
+        return `<button data-act="pickone" data-id="${t.id}" data-name="${esc(norm(t.name))}" ${why ? "disabled" : ""}><span style="flex:1">${esc(t.name)}${t.maxWeek ? ` <span class="pts">màx ${t.maxWeek}/setm.</span>` : ""}</span><span class="pts">${why || fmtPts(taskPts(t))}</span></button>`;
+      }).join("")}
       <button data-act="pickcustom" id="pickcustom" style="display:none">＋ <span id="pickcustomlbl"></span></button>
     </div>`;
+}
+function pickBlocked(t, st, W) {
+  if (!t.maxWeek) return "";
+  if (st.mode === "done") {
+    const hit = limitHit(t, st.day);
+    return hit ? (t.maxWeek === 1 ? `ja feta ${short(hit[0].date)}` : `màxim fet`) : "";
+  }
+  const assigned = sum(W.asg.filter((a) => a.taskId === t.id).map((a) => a.times));
+  return assigned >= t.maxWeek ? "ja assignada" : "";
 }
 function filterPick() {
   const input = document.getElementById("search");
@@ -683,9 +726,14 @@ document.addEventListener("change", (e) => {
     const v = el.value, id = el.dataset.id;
     if (el.dataset.chg === "points") patchTask(id, { points: v === "" ? null : Number(v) });
     if (el.dataset.chg === "fixedWho") patchTask(id, v ? { fixedWho: v, fixedTimes: taskById(id).fixedTimes || 1 } : { fixedWho: null });
-    if (el.dataset.chg === "fixedTimes") patchTask(id, { fixedTimes: Math.max(1, Math.min(14, parseInt(v, 10) || 1)) });
+    if (el.dataset.chg === "fixedTimes") patchTask(id, { fixedTimes: Math.max(1, Math.min(taskById(id).maxWeek || 14, parseInt(v, 10) || 1)) });
+    if (el.dataset.chg === "maxWeek") {
+      const m = v === "" ? null : Math.max(1, Math.min(14, parseInt(v, 10) || 1));
+      const ft = taskById(id).fixedTimes;
+      patchTask(id, m && ft > m ? { maxWeek: m, fixedTimes: m } : { maxWeek: m });
+    }
   }
-  if (e.target.id === "logdate") S.logDate = e.target.value;
+  if (e.target.id === "logdate") { S.logDate = e.target.value; render(); }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSheet();

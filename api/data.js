@@ -22,6 +22,7 @@ export default handler(async (req) => {
       points: num(pg, "Punts"),
       fixedWho: select(pg, "Fixa de"),
       fixedTimes: num(pg, "Cops per setmana"),
+      maxWeek: num(pg, "Màxim per setmana"),
       lastDone: date(pg, "Darrera vegada fet"),
       lastWho: select(pg, "Qui ho ha fet per ultim cop"),
     })),

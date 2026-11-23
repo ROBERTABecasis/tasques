@@ -4,7 +4,7 @@ const CATEGORIES = ["Cuina", "Neteja", "Compres", "Roba", "Organització", "Altr
 const FIXED = ["Robert", "Emma", "Rotació", "Els dos"];
 
 // POST  /api/task {name, category?, points?}              → crea una tasca nova al catàleg
-// PATCH /api/task {id, points?, fixedWho?, fixedTimes?}   → edita punts / tasca fixa
+// PATCH /api/task {id, points?, fixedWho?, fixedTimes?, maxWeek?} → edita punts / tasca fixa / màxim setmanal
 export default handler(async (req, body) => {
   if (req.method === "POST") {
     const name = String(body.name || "").trim();
@@ -34,6 +34,11 @@ export default handler(async (req, body) => {
       const t = body.fixedTimes === null || body.fixedTimes === "" ? null : Number(body.fixedTimes);
       if (t !== null && (!Number.isInteger(t) || t < 1 || t > 14)) throw httpError(400, "Cops no vàlids");
       props["Cops per setmana"] = w.num(t);
+    }
+    if ("maxWeek" in body) {
+      const m = body.maxWeek === null || body.maxWeek === "" ? null : Number(body.maxWeek);
+      if (m !== null && (!Number.isInteger(m) || m < 1 || m > 14)) throw httpError(400, "Màxim no vàlid");
+      props["Màxim per setmana"] = w.num(m);
     }
     if (!Object.keys(props).length) throw httpError(400, "Res a canviar");
 

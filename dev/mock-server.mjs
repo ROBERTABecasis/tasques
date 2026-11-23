@@ -12,7 +12,7 @@ const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const daysAgo = (k) => { const d = new Date(); d.setDate(d.getDate() - k); return iso(d); };
 
-const T = (name, category, points, fixedWho = null, fixedTimes = null) => ({ id: id(), name, category, points, fixedWho, fixedTimes, lastDone: null, lastWho: null, freq: null });
+const T = (name, category, points, fixedWho = null, fixedTimes = null) => ({ id: id(), name, category, points, fixedWho, fixedTimes, maxWeek: { "Netejar el bany": 1, "Fregar el terra": 1, "Fer la compra": 2, "Fer el llit": 7, "treure caques": 7 }[name] ?? null, lastDone: null, lastWho: null, freq: null });
 const tasks = [
   T("Cuinar", "Cuina", 2), T("Fregar els plats", "Cuina", 2, "Rotació", 7),
   T("Netejar la cuina", "Cuina", 3), T("Netejar el bany", "Neteja", 4, "Emma", 1), T("Fregar el terra", "Neteja", 3, "Robert", 1),
@@ -39,6 +39,12 @@ http.createServer(async (req, res) => {
     const qid = url.searchParams.get("id");
     if (p === "/api/data") return json(res, 200, { tasks, log, plan, updated: new Date().toISOString() });
     if (p === "/api/log" && req.method === "POST") {
+      const tt = tasks.find((x) => x.id === b.taskId);
+      if (tt?.maxWeek) {
+        const d = new Date(b.date + "T00:00:00Z"); const mon = new Date(d); mon.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+        const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6); const [a, z] = [mon, sun].map((x) => x.toISOString().slice(0, 10));
+        if (log.filter((x) => x.taskId === tt.id && x.date >= a && x.date <= z).length >= tt.maxWeek) return json(res, 409, { error: "Màxim setmanal" });
+      }
       const e = { id: id(), ...b }; log.unshift(e);
       const t = tasks.find((x) => x.id === b.taskId); if (t && (!t.lastDone || b.date >= t.lastDone)) { t.lastDone = b.date; t.lastWho = b.who; }
       return json(res, 200, { id: e.id });
@@ -52,7 +58,7 @@ http.createServer(async (req, res) => {
   }
   const file = path.join(ROOT, p === "/" ? "index.html" : p);
   if (!file.startsWith(ROOT) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
-  const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" }[path.extname(file)] || "text/plain";
+  const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" }[path.extname(file)] || "text/plain";
   res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
   fs.createReadStream(file).pipe(res);
 }).listen(PORT, () => console.log(`Mock a http://localhost:${PORT}`));
