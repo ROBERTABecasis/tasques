@@ -15,12 +15,10 @@ const other = (p) => (p === "Robert" ? "Emma" : "Robert");
 const S = {
   data: null,
   me: localStorage.getItem("me") || null,
-  tab: localStorage.getItem("tab") || "week",
+  tab: ["week", "stats", "tasks"].includes(localStorage.getItem("tab")) ? localStorage.getItem("tab") : "week",
   pin: localStorage.getItem("pin") || "",
   week: mondayOf(new Date()),
   month: null,
-  logWho: null,
-  logDate: null,
   pending: 0,
   needPin: false,
   cur: null,
@@ -348,8 +346,8 @@ function render() {
   const app = document.getElementById("app");
   if (S.needPin) { app.innerHTML = pinView(); document.getElementById("pin")?.focus(); return; }
   if (!S.data) return;
-  const tabs = [["week", "🗓️ Setmana"], ["log", "✅ Registrar"], ["stats", "📊 Marcador"], ["tasks", "⚙️ Tasques"]];
-  const body = { week: weekView, log: logView, stats: statsView, tasks: tasksView }[S.tab] || weekView;
+  const tabs = [["week", "🗓️ Setmana"], ["stats", "📊 Marcador"], ["tasks", "⚙️ Tasques"]];
+  const body = { week: weekView, stats: statsView, tasks: tasksView }[S.tab] || weekView;
   app.innerHTML = `
   <div class="page">
     <div class="page-icon">🏠</div>
@@ -391,7 +389,10 @@ function weekView() {
     <h2>Setmana ${isoWeek(S.week)} · ${label}</h2>
     <button class="icon-btn" data-act="wk" data-d="7" title="Setmana següent">›</button>
     ${isThis ? "" : `<button class="btn" data-act="wk" data-d="0">Aquesta setmana</button>`}
-    ${W.first >= iso(mondayOf(new Date())) ? `<button class="btn" data-act="split" style="margin-left:auto">🎲 Repartir</button>` : ""}
+    <span class="weeknav-r">
+      <button class="btn" data-act="extra" title="Apuntar una cosa feta que no estava a la setmana">➕ Extra</button>
+      ${W.first >= iso(mondayOf(new Date())) ? `<button class="btn" data-act="split">🎲 Repartir</button>` : ""}
+    </span>
   </div>
   ${S.splitting === W.first ? `<div class="callout"><div class="ci">🎲</div><div class="cb">Repartint les tasques de la setmana…</div></div>` : ""}
   <div class="scores">${PEOPLE.map((P) => scoreCard(P, W)).join("")}</div>
@@ -487,66 +488,12 @@ function asgRow(a, editing) {
 function timeline(W) {
   const byDay = W.days.map((d) => ({ d, logs: W.logs.filter((e) => e.date === d) }));
   return `<div class="section">
-    <h3 style="display:flex;justify-content:space-between;align-items:center">📅 Fet aquesta setmana
-      <button class="btn" data-act="extra">＋ Registrar una altra cosa</button></h3>
+    <h3>📅 Fet aquesta setmana</h3>
     <div class="timeline">${byDay.map(({ d, logs }) => `
       <div class="tl-day ${d === today() ? "today" : ""} ${d > today() ? "future" : ""}">
         <div class="tl-d">${DAYS[dayIdx(d)]} <span>${parse(d).getDate()}</span></div>
         <div class="tl-items">${logs.map((e) => `<button class="tl-item" data-act="logitem" data-id="${esc(e.id)}"><span class="ldot" style="background:${COLOR[e.who] || "#999"}"></span>${esc(e.name)}${e.used ? "" : ` <span class="pts">extra</span>`}</button>`).join("") || `<span class="tl-none">—</span>`}</div>
       </div>`).join("")}
-    </div>
-  </div>`;
-}
-
-// ── Registrar ──
-function logView() {
-  const who = S.logWho || S.me || "Robert";
-  const date = S.logDate || today();
-  const byCat = {};
-  for (const t of S.data.tasks) (byCat[t.category || "Altre"] ||= []).push(t);
-  const cats = CATEGORIES.filter((c) => byCat[c]);
-  const recent = S.data.log.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 25);
-
-  return `
-  <div class="form-row">
-    <span>Qui</span>
-    <div class="seg">${WHO_ALL.map((p) => `<button class="${who === p ? "on" : ""}" data-act="logwho" data-who="${p}">${p}</button>`).join("")}</div>
-    <span>Quan</span>
-    <input type="date" class="field" id="logdate" value="${date}" max="${today()}">
-    <input class="field" id="lognote" placeholder="Nota (opcional)" style="flex:1;min-width:140px">
-  </div>
-  <div class="section">
-    <h3>Què s'ha fet? Toca per registrar-ho</h3>
-    ${cats.map((c) => `
-      <div style="font-size:12px;color:var(--faint);margin:10px 0 6px">${c}</div>
-      <div class="grid-tasks">${byCat[c].sort((a, b) => a.name.localeCompare(b.name)).map((t) => {
-        const hit = limitHit(t, date);
-        const used = t.maxWeek ? weekLogsOf(t, date).length : 0;
-        return `
-        <button class="tbtn" data-act="quicklog" data-id="${t.id}" ${hit ? "disabled" : ""}>
-          <span>${esc(t.name)}<br><span class="sub">${hit ? limitMsg(t, hit) : `${t.lastDone ? `últim: ${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "mai"}${t.maxWeek ? ` · ${used}/${t.maxWeek} setm.` : ""}`}</span></span>
-          <span class="pts">${fmtPts(taskPts(t))}</span>
-        </button>`;
-      }).join("")}</div>`).join("")}
-  </div>
-  <div class="section">
-    <h3>Una altra cosa</h3>
-    <div class="form-row" style="color:inherit">
-      <input class="field" id="custname" placeholder="Què has fet?" style="flex:1;min-width:180px">
-      <input class="field" id="custpts" type="number" min="0" max="20" value="1" style="width:64px"> <span style="color:var(--muted)">punts</span>
-      <button class="btn primary" data-act="customlog">Registrar</button>
-    </div>
-  </div>
-  <div class="section">
-    <h3>Últims registres</h3>
-    <div class="list">${recent.map((e) => `
-      <div class="row">
-        <span class="d">${short(e.date)}</span>
-        <span class="grow">${esc(e.name)} ${e.note ? `<span class="note">— ${esc(e.note)}</span>` : ""}</span>
-        ${tagFor(e.who)}
-        <span class="pts">${fmtPts(logPts(e))}</span>
-        <button class="icon-btn" data-act="dellog" data-id="${esc(e.id)}" title="Esborrar">×</button>
-      </div>`).join("") || `<div class="empty">Encara res</div>`}
     </div>
   </div>`;
 }
@@ -565,6 +512,7 @@ function statsView() {
     b.total += p;
   }
   const tot = pts.Robert + pts.Emma || 1;
+  const recent = entries.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, S.logN || 30);
   const rows = Object.entries(byTask).sort((a, b) => b[1].total - a[1].total);
   const max = Math.max(1, ...rows.map((r) => r[1].total));
 
@@ -604,6 +552,19 @@ function statsView() {
     ${rows.map(([n, b]) => `<div class="bar-row"><span class="l" title="${esc(n)}">${esc(n)}</span>
       <div class="hbar" style="width:${(b.total / max) * 100}%"><i style="width:${(b.Robert / b.total) * 100}%;background:${COLOR.Robert}"></i><i style="width:${(b.Emma / b.total) * 100}%;background:${COLOR.Emma}"></i></div>
       <span class="c">${+b.Robert.toFixed(1)} / ${+b.Emma.toFixed(1)}</span></div>`).join("") || `<div class="empty">Cap tasca en aquest període</div>`}
+  </div>
+  <div class="section">
+    <h3>Registres${S.month === "all" ? "" : " del mes"} (${entries.length})</h3>
+    <div class="list">${recent.map((e) => `
+      <div class="row">
+        <span class="d">${short(e.date)}</span>
+        <span class="grow">${esc(e.name)} ${e.note ? `<span class="note">— ${esc(e.note)}</span>` : ""}</span>
+        ${tagFor(e.who)}
+        <span class="pts">${fmtPts(logPts(e))}</span>
+        <button class="icon-btn" data-act="dellog" data-id="${esc(e.id)}" title="Esborrar">×</button>
+      </div>`).join("") || `<div class="empty">Encara res</div>`}
+    </div>
+    ${entries.length > recent.length ? `<button class="btn more" data-act="morelog">Veure'n més</button>` : ""}
   </div>`;
 }
 
@@ -715,7 +676,7 @@ function pickSheet(st) {
   const head = st.mode === "plan"
     ? `<h4>Afegir a la setmana de ${esc(st.who)}</h4>
        <div class="form-row" style="margin:10px 0">${whoSeg(st)}</div>`
-    : `<h4>Registrar una cosa feta</h4>
+    : `<h4>➕ Apuntar una cosa feta</h4>
        <div class="sheet-label">Quin dia?</div>${dayChips(st, W)}
        <div class="form-row" style="margin:6px 0 10px">${whoSeg(st)}</div>`;
   return `${head}
@@ -789,10 +750,11 @@ function logItemSheet(st) {
 
 // ───────────── accions ─────────────
 const ACT = {
-  me: (d) => { S.me = d.who; localStorage.setItem("me", d.who); S.logWho = null; render(); },
+  me: (d) => { S.me = d.who; localStorage.setItem("me", d.who); render(); },
   tab: (d) => { S.tab = d.tab; localStorage.setItem("tab", d.tab); render(); window.scrollTo(0, 0); },
   wk: (d) => { S.week = +d.d === 0 ? mondayOf(new Date()) : addDays(S.week, +d.d); render(); ensureSplit(); },
-  month: (d) => { S.month = d.m; render(); },
+  month: (d) => { S.month = d.m; S.logN = 30; render(); },
+  morelog: () => { S.logN = (S.logN || 30) + 50; render(); },
   close: (d, el, e) => { if (e.target === el) closeSheet(); },
   pin: () => { S.pin = document.getElementById("pin").value.trim(); localStorage.setItem("pin", S.pin); S.needPin = false; document.getElementById("app").innerHTML = `<div class="loading">Carregant…</div>`; load(); },
 
@@ -835,24 +797,6 @@ const ACT = {
     const t = taskById(d.id);
     // S'afegeix a la seva setmana; després es marca com a feta com qualsevol altra
     addPlan({ taskId: t.id, name: t.name, who: d.who, week: S.cur.first, times: 1 });
-  },
-
-  // Registrar
-  logwho: (d) => { S.logWho = d.who; render(); },
-  quicklog: (d) => {
-    const t = taskById(d.id);
-    const date = document.getElementById("logdate").value || today();
-    const note = document.getElementById("lognote").value.trim();
-    S.logDate = date;
-    logTask({ taskId: t.id, name: t.name, who: S.logWho || S.me || "Robert", date, points: taskPts(t), note });
-  },
-  customlog: () => {
-    const name = document.getElementById("custname").value.trim();
-    if (!name) return toast("Escriu què has fet");
-    const date = document.getElementById("logdate").value || today();
-    const pts = Number(document.getElementById("custpts").value) || 0;
-    const note = document.getElementById("lognote").value.trim();
-    logTask({ taskId: null, name, who: S.logWho || S.me || "Robert", date, points: pts, note });
   },
 
   // Tasques
@@ -938,7 +882,6 @@ document.addEventListener("change", (e) => {
       patchTask(id, m && ft > m ? { maxWeek: m, fixedTimes: m } : { maxWeek: m });
     }
   }
-  if (e.target.id === "logdate") { S.logDate = e.target.value; render(); }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSheet();

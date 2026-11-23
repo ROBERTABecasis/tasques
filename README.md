@@ -6,8 +6,8 @@ Planificador setmanal de tasques de casa (Robert i Emma) amb punts. Les dades vi
 
 - **🗓️ Setmana**: tauler dl–dg + "qualsevol dia". Hi surten soles les tasques **fixes** i les que planifiqueu a mà (＋ Afegir). Toca una targeta per marcar-la feta (per tu, l'altre o tots dos), desfer-la, passar-la a l'altre o treure-la.
 - **Punts**: cada tasca val uns punts. Si a algú li tocava una tasca i la fa l'altre, queda "fet per Emma" i a qui li tocava li surt que **deu aquests punts**, amb suggeriments de tasques per compensar. Les tasques extres (no planificades) també sumen a favor.
-- **✅ Registrar**: registrar a mà el que s'ha fet (qui, quan, nota), o una cosa que no és al catàleg amb els punts que vulguis.
-- **📊 Marcador**: punts per mes, últimes setmanes i per tasca.
+- **➕ Extra** (a dalt de la setmana): apuntar una cosa feta que no estava planificada (també una que no és al catàleg).
+- **📊 Marcador**: punts per mes, últimes setmanes, per tasca i la llista de registres (es poden esborrar).
 - **⚙️ Tasques**: editar/esborrar tasques, punts, de qui són (Robert / Emma / Tots dos / 🎲 Repartir / 🔄 Rotació), cops per setmana i màxim per setmana. Les de **Repartir** l'app les reparteix sola cada setmana en dos paquets amb els mateixos punts (es poden canviar a mà o tornar a repartir).
 
 ## Notion

@@ -47,6 +47,7 @@ input,select,textarea{font:inherit;color:inherit}
 /* Navegació de setmana */
 .weeknav{display:flex;align-items:center;gap:6px;margin-bottom:14px;flex-wrap:wrap}
 .weeknav h2{font-size:16px;font-weight:600;margin-right:6px}
+.weeknav-r{margin-left:auto;display:flex;gap:6px}
 .btn{padding:3px 8px;border-radius:4px;color:var(--muted);font-size:13px;border:1px solid var(--line)}
 .btn:hover{background:var(--hover);color:var(--text)}
 .btn.primary{background:#2383e2;color:#fff;border-color:#2383e2}
@@ -148,24 +149,19 @@ input,select,textarea{font:inherit;color:inherit}
 .stepper{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
 .stepper b{min-width:18px;text-align:center;color:var(--text)}
 
-/* Registrar */
+/* Seccions i llistes */
 .section{margin-bottom:26px}
 .section h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
 .form-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px;color:var(--muted);font-size:13px}
 .field{border:1px solid var(--line);border-radius:4px;padding:4px 8px;background:#fff;min-height:30px}
 .field:focus{outline:2px solid rgba(35,131,226,.4);border-color:transparent}
-.grid-tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:6px}
-.tbtn{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;border-radius:5px;border:1px solid var(--line);background:#fff;text-align:left;font-size:14px}
-.tbtn:hover{background:var(--hover)}
-.tbtn:active{transform:scale(.98)}
-.tbtn:disabled{opacity:.45;cursor:default;background:var(--side);transform:none}
 .menu button:disabled{opacity:.4;cursor:default;background:none}
-.tbtn .sub{font-size:11px;color:var(--faint)}
 .list{border-top:1px solid var(--line)}
 .row{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:14px}
 .row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .d{color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums;width:48px}
 .row .note{color:var(--faint);font-size:12px}
+.more{display:block;margin:8px auto 0}
 
 /* Taula de tasques */
 .table{width:100%;border-collapse:collapse;font-size:14px}
