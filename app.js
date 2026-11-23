@@ -1,5 +1,6 @@
-// 🏠 Tasques de la llar — planificador setmanal + registre + marcador
-// Dades: Notion (via /api). Tot el càlcul de punts es fa aquí al navegador.
+// 🏠 Tasques de la llar — planificació SETMANAL + registre + marcador
+// Les tasques s'assignen a una persona per a la setmana (no a un dia).
+// Quan es fan, es marquen com a fetes triant el dia. Dades: Notion (via /api).
 
 const PEOPLE = ["Robert", "Emma"];
 const WHO_ALL = ["Robert", "Emma", "Els dos"];
@@ -23,6 +24,7 @@ const S = {
   pending: 0,
   needPin: false,
   cur: null,
+  sheet: null, // estat del full obert
 };
 
 // ───────────── utilitats ─────────────
@@ -36,15 +38,19 @@ function isoWeek(d) {
   t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
   return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
 }
-function short(s) { const d = parse(s); return `${DAYS[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()}`; }
+const dayIdx = (s) => (parse(s).getDay() + 6) % 7;
+function short(s) { return `${DAYS[dayIdx(s)].toLowerCase()} ${parse(s).getDate()}`; }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (s) => String(s || "").trim().toLowerCase();
 const tagFor = (who) => `<span class="tag ${who === "Els dos" ? "both" : esc(who)}">${esc(who)}</span>`;
 const fmtPts = (n) => (Number.isInteger(n) ? n : n.toFixed(1)) + " p";
+const sum = (a) => a.reduce((x, y) => x + y, 0);
 const taskById = (id) => S.data.tasks.find((t) => t.id === id);
+const taskByName = (n) => S.data.tasks.find((t) => norm(t.name) === norm(n));
 const taskPts = (t) => (t && typeof t.points === "number" ? t.points : 1);
-const logPts = (e) => (typeof e.points === "number" ? e.points : taskPts(taskById(e.taskId) || S.data.tasks.find((t) => norm(t.name) === norm(e.name))));
+const logPts = (e) => (typeof e.points === "number" ? e.points : taskPts(taskById(e.taskId) || taskByName(e.name)));
 const rotationWho = (weekStart) => (isoWeek(weekStart) % 2 === 0 ? "Robert" : "Emma");
+const fits = (asgWho, logWho) => logWho === asgWho || logWho === "Els dos" || asgWho === "Els dos";
 
 // ───────────── API ─────────────
 async function api(method, path, body) {
@@ -65,7 +71,7 @@ async function api(method, path, body) {
 async function load() {
   try {
     const d = await api("GET", "data");
-    if (S.pending === 0) { S.data = d; S.needPin = false; render(); }
+    if (S.pending === 0) { S.data = d; S.needPin = false; render(); refreshSheet(); }
   } catch (e) {
     if (!S.data && !S.needPin) document.getElementById("app").innerHTML = `<div class="empty">No s'han pogut carregar les dades.<br><small>${esc(e.message)}</small></div>`;
   }
@@ -73,7 +79,7 @@ async function load() {
 
 // Canvi optimista: s'aplica en local, es desa a Notion i es torna a carregar
 async function mutate(local, remote, msg, undo) {
-  local(S.data); render();
+  local(S.data); render(); refreshSheet();
   S.pending++; saving(true);
   try {
     const r = await remote();
@@ -92,7 +98,7 @@ function logTask({ taskId, name, who, date, points, note }, silent) {
   return mutate(
     (d) => d.log.unshift({ id, taskId, name, who, date, points, note }),
     () => api("POST", "log", { taskId, name, who, date, points, note }),
-    silent ? null : `✓ ${name} · ${who}`,
+    silent ? null : `✓ ${name} · ${who} · ${short(date)}`,
     (r) => deleteLog(r.id, true)
   );
 }
@@ -105,12 +111,12 @@ function deleteLog(id, silent) {
     !silent && e ? () => logTask(e, true) : null
   );
 }
-function addPlan({ taskId, name, who, date, anyDay }) {
+function addPlan({ taskId, name, who, week, times }, silent) {
   const id = tmpId();
   return mutate(
-    (d) => d.plan.push({ id, taskId, name, who, date, anyDay }),
-    () => api("POST", "plan", { taskId, name, who, date, anyDay }),
-    `🗓️ ${name} → ${who}`,
+    (d) => d.plan.push({ id, taskId, name, who, week, times }),
+    () => api("POST", "plan", { taskId, name, who, week, times }),
+    silent ? null : `🗓️ ${name} → ${who}${times > 1 ? ` (${times} cops)` : ""}`,
     (r) => removePlan(r.id, true)
   );
 }
@@ -118,7 +124,7 @@ function removePlan(id, silent) {
   return mutate(
     (d) => { d.plan = d.plan.filter((x) => x.id !== id); },
     () => api("DELETE", "plan?id=" + encodeURIComponent(id)),
-    silent ? "Desfet" : "Tret de la setmana"
+    silent ? null : "Tret de la setmana"
   );
 }
 function patchTask(id, changes) {
@@ -129,92 +135,79 @@ function patchTask(id, changes) {
 }
 
 // ───────────── càlcul de la setmana ─────────────
+// Assignació = (tasca, persona, cops). Els registres de la setmana omplen els "cops".
 function computeWeek(start) {
   const days = [...Array(7)].map((_, i) => iso(addDays(start, i)));
   const first = days[0], last = days[6], now = today();
   const inWeek = (d) => d >= first && d <= last;
-  const items = [];
+  const asg = [];
 
-  // Tasques fixes (configurades al catàleg)
   for (const t of S.data.tasks) {
     if (!t.fixedWho) continue;
-    const who = t.fixedWho === "Rotació" ? rotationWho(start) : t.fixedWho;
-    const base = { fixed: true, rotation: t.fixedWho === "Rotació", taskId: t.id, name: t.name, who };
-    if (t.fixedDays?.length) {
-      for (const dn of t.fixedDays) {
-        const i = DAYS.indexOf(dn);
-        if (i >= 0) items.push({ ...base, key: `fix:${t.id}:${i}`, date: days[i] });
-      }
-    } else items.push({ ...base, key: `fix:${t.id}`, date: null });
+    const rotation = t.fixedWho === "Rotació";
+    asg.push({ key: `fix:${t.id}`, fixed: true, rotation, taskId: t.id, name: t.name, who: rotation ? rotationWho(start) : t.fixedWho, times: t.fixedTimes || 1 });
   }
-  // Planificació puntual
   for (const p of S.data.plan) {
-    if (!inWeek(p.date)) continue;
-    items.push({ key: p.id, planId: p.id, taskId: p.taskId, name: p.name, who: p.who, date: p.anyDay ? null : p.date });
+    if (!inWeek(p.week)) continue;
+    const t = taskById(p.taskId) || taskByName(p.name);
+    asg.push({ key: p.id, planId: p.id, taskId: t?.id || p.taskId, name: p.name, who: p.who, times: p.times || 1 });
   }
-  for (const it of items) it.points = taskPts(taskById(it.taskId));
+  for (const a of asg) { a.points = taskPts(taskById(a.taskId) || taskByName(a.name)); a.done = []; }
 
-  const logs = S.data.log.filter((e) => inWeek(e.date)).map((e) => ({ ...e, pts: logPts(e), used: false }));
-  const same = (it, e) => (it.taskId && e.taskId === it.taskId) || norm(e.name) === norm(it.name);
-  const whoFits = (it, e) => e.who === it.who || e.who === "Els dos" || it.who === "Els dos";
+  const logs = S.data.log.filter((e) => inWeek(e.date)).map((e) => ({ ...e, pts: logPts(e), used: false })).sort((a, b) => a.date.localeCompare(b.date));
+  const same = (a, e) => (a.taskId && e.taskId === a.taskId) || norm(e.name) === norm(a.name);
 
-  // 1a passada: mateix dia
-  const dated = items.filter((i) => i.date).sort((a, b) => a.date.localeCompare(b.date));
-  for (const it of dated) {
-    const c = logs.filter((e) => !e.used && same(it, e) && e.date === it.date).sort((a, b) => whoFits(it, b) - whoFits(it, a));
-    if (c[0]) { it.log = c[0]; c[0].used = true; }
+  // 1a passada: registres de la persona a qui tocava. 2a: registres de l'altre (= l'ha cobert).
+  for (const pass of [true, false]) {
+    for (const a of asg) {
+      for (const e of logs) {
+        if (a.done.length >= a.times) break;
+        if (!e.used && same(a, e) && fits(a.who, e.who) === pass) { e.used = true; a.done.push(e); }
+      }
+    }
   }
-  // 2a passada: qualsevol dia de la setmana (el més proper)
-  const rest = [...dated, ...items.filter((i) => !i.date)].filter((i) => !i.log);
-  for (const it of rest) {
-    const ref = it.date || now;
-    const dist = (e) => Math.abs(parse(e.date) - parse(ref));
-    const c = logs.filter((e) => !e.used && same(it, e)).sort((a, b) => whoFits(it, b) - whoFits(it, a) || dist(a) - dist(b));
-    if (c[0]) { it.log = c[0]; c[0].used = true; }
-  }
-  for (const it of items) {
-    if (it.log) it.status = whoFits(it, it.log) ? "done" : "covered";
-    else it.status = (it.date ? it.date < now : last < now) ? "missed" : "pending";
+  for (const a of asg) {
+    a.covered = a.done.filter((e) => !fits(a.who, e.who));
+    a.left = a.times - a.done.length;
+    a.complete = a.left === 0;
+    a.missed = !a.complete && last < now;
   }
   const extras = logs.filter((e) => !e.used);
 
-  // Punts per persona
   const stats = {};
   for (const P of PEOPLE) {
     const mine = (w) => w === P || w === "Els dos";
-    const planned = items.filter((i) => mine(i.who));
-    const covered = items.filter((i) => i.who === P && i.status === "covered");
-    const coveringOthers = items.filter((i) => i.status === "covered" && i.log.who === P);
+    const myAsg = asg.filter((a) => mine(a.who));
+    const coveredBy = asg.flatMap((a) => a.covered.filter((e) => e.who === P).map((e) => ({ ...e, forWho: a.who })));
     const myExtras = extras.filter((e) => e.who === P);
-    const coveredPts = sum(covered.map((i) => i.points));
-    const extraPts = sum(coveringOthers.map((i) => i.log.pts)) + sum(myExtras.map((e) => e.pts));
     stats[P] = {
       earned: sum(logs.filter((e) => mine(e.who)).map((e) => e.pts)),
-      planned: sum(planned.map((i) => i.points)),
-      doneCount: planned.filter((i) => i.status === "done").length,
-      plannedCount: planned.length,
-      pending: planned.filter((i) => i.status === "pending"),
-      missed: planned.filter((i) => i.status === "missed"),
-      covered,
-      coveredBy: coveringOthers,
+      planned: sum(myAsg.map((a) => a.points * a.times)),
+      slots: sum(myAsg.map((a) => a.times)),
+      slotsDone: sum(myAsg.map((a) => a.done.filter((e) => fits(a.who, e.who)).length)),
+      left: myAsg.filter((a) => a.left > 0),
+      coveredBy, // tasques d'altres que ha fet P
       myExtras,
-      coveredPts,
-      extraPts,
+      extraPts: sum(coveredBy.map((e) => e.pts)) + sum(myExtras.map((e) => e.pts)),
     };
   }
-  // Saldo net: el que cadascú ha fet de més (cobrir l'altre + extres no planificats).
-  // Qui en té menys "deu" la diferència a l'altre.
+  // Saldo net: qui ha fet menys "de més" (cobrir l'altre + extres) deu la diferència
   for (const P of PEOPLE) stats[P].balance = stats[P].extraPts - stats[other(P)].extraPts;
-  return { start, days, first, last, items, extras, logs, stats };
+  return { start, days, first, last, asg, extras, logs, stats };
 }
-const sum = (a) => a.reduce((x, y) => x + y, 0);
+
+// Dia per defecte per marcar una tasca: avui si és dins la setmana; si la setmana ja ha passat, diumenge
+function defaultDay(W) {
+  const now = today();
+  return now < W.first ? W.first : now > W.last ? W.last : now;
+}
 
 // Suggeriments per compensar punts
-function suggestions(P, owed, W) {
+function suggestions(owed, W) {
+  const busy = new Set(W.asg.filter((a) => !a.complete).map((a) => a.taskId));
   const doneIds = new Set(W.logs.map((e) => e.taskId).filter(Boolean));
-  const assigned = new Set(W.items.filter((i) => i.status === "pending" || i.status === "missed").map((i) => i.taskId));
   return S.data.tasks
-    .filter((t) => !doneIds.has(t.id) && !assigned.has(t.id))
+    .filter((t) => !busy.has(t.id) && !doneIds.has(t.id))
     .sort((a, b) => Math.abs(taskPts(a) - owed) - Math.abs(taskPts(b) - owed) || (a.lastDone || "").localeCompare(b.lastDone || ""))
     .slice(0, 5);
 }
@@ -234,7 +227,7 @@ function render() {
       <div class="prop">👤 Sóc
         <div class="seg">${PEOPLE.map((p) => `<button class="${S.me === p ? "on" : ""}" data-act="me" data-who="${p}">${p}</button>`).join("")}</div>
       </div>
-      <div class="prop">🔄 Rotació aquesta setmana: ${tagFor(rotationWho(S.week))}</div>
+      ${S.data.tasks.some((t) => t.fixedWho === "Rotació") ? `<div class="prop" title="Les tasques fixes amb 'Rotació' van alternant: una setmana Robert, la següent Emma">🔄 Tasques en rotació aquesta setmana: ${tagFor(rotationWho(S.week))}</div>` : ""}
     </div>
     <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${S.tab === k ? "on" : ""}" data-act="tab" data-tab="${k}">${l}</button>`).join("")}</div>
     ${body()}
@@ -244,7 +237,7 @@ function render() {
 function pinView() {
   return `<div class="pin-box">
     <div class="page-icon">🔒</div>
-    <div class="sub" style="color:var(--muted)">Introdueix el PIN de casa</div>
+    <div style="color:var(--muted)">Introdueix el PIN de casa</div>
     <input id="pin" class="field" type="password" inputmode="numeric" autocomplete="off">
     <button class="btn primary" data-act="pin">Entrar</button>
   </div>`;
@@ -255,29 +248,32 @@ function weekView() {
   const W = (S.cur = computeWeek(S.week));
   const s = parse(W.first), e = parse(W.last);
   const label = s.getMonth() === e.getMonth()
-    ? `${s.getDate()} – ${e.getDate()} ${MONTHS[e.getMonth()]} ${e.getFullYear()}`
-    : `${s.getDate()} ${MONTHS[s.getMonth()]} – ${e.getDate()} ${MONTHS[e.getMonth()]} ${e.getFullYear()}`;
+    ? `${s.getDate()} – ${e.getDate()} ${MONTHS[e.getMonth()]}`
+    : `${s.getDate()} ${MONTHS[s.getMonth()]} – ${e.getDate()} ${MONTHS[e.getMonth()]}`;
   const isThis = iso(S.week) === iso(mondayOf(new Date()));
+  const order = S.me ? [S.me, other(S.me)] : PEOPLE;
+  const both = W.asg.filter((a) => a.who === "Els dos");
 
   return `
   <div class="weeknav">
     <button class="icon-btn" data-act="wk" data-d="-7" title="Setmana anterior">‹</button>
     <h2>Setmana ${isoWeek(S.week)} · ${label}</h2>
     <button class="icon-btn" data-act="wk" data-d="7" title="Setmana següent">›</button>
-    ${isThis ? "" : `<button class="btn" data-act="wk" data-d="0">Avui</button>`}
+    ${isThis ? "" : `<button class="btn" data-act="wk" data-d="0">Aquesta setmana</button>`}
   </div>
   <div class="scores">${PEOPLE.map((P) => scoreCard(P, W)).join("")}</div>
   ${callouts(W)}
-  <div class="board">
-    ${W.days.map((d, i) => dayCol(W, d, i)).join("")}
-    ${dayCol(W, null, 7)}
-  </div>`;
+  <div class="people">
+    ${order.map((P) => personCol(P, W.asg.filter((a) => a.who === P), W)).join("")}
+    ${both.length ? personCol("Els dos", both, W) : ""}
+  </div>
+  ${timeline(W)}`;
 }
 
 function scoreCard(P, W) {
   const st = W.stats[P];
   const pct = st.planned ? Math.min(100, (st.earned / st.planned) * 100) : st.earned ? 100 : 0;
-  let line = `<b>${st.doneCount}/${st.plannedCount}</b> planificades fetes`;
+  let line = `<b>${st.slotsDone}/${st.slots}</b> fetes`;
   if (st.balance < 0) line += ` · <span style="color:#d9730d">deu ${fmtPts(-st.balance)}</span>`;
   else if (st.balance > 0) line += ` · <span style="color:#448361">+${fmtPts(st.balance)} a favor</span>`;
   return `<div class="score ${S.me === P ? "me" : ""}">
@@ -291,69 +287,73 @@ function scoreCard(P, W) {
 function callouts(W) {
   let out = "";
   if (S.data.warnings?.some((w) => w.startsWith("plan:")))
-    out += `<div class="callout warn"><div class="ci">⚠️</div><div class="cb">La integració de Notion no té accés a <b>🗓️ Planificació setmanal</b>: les fixes i el registre funcionen, però no es pot planificar a mà. A Notion: obre la base → <b>···</b> → Connexions → afegeix la integració.</div></div>`;
+    out += `<div class="callout warn"><div class="ci">⚠️</div><div class="cb">La integració de Notion no té accés a <b>🗓️ Planificació setmanal</b>: les fixes i el registre funcionen, però no es pot afegir tasques a la setmana.</div></div>`;
   const order = S.me ? [S.me, other(S.me)] : PEOPLE;
   for (const P of order) {
     const st = W.stats[P];
     if (st.balance >= 0) continue;
-    const owed = -st.balance;
-    const you = P === S.me;
-    const by = other(P);
+    const owed = -st.balance, you = P === S.me, by = other(P);
     const byName = you ? (by === "Emma" ? "L'Emma" : "En Robert") : by;
-    const cov = W.stats[by].coveredBy.map((i) => `<b>${esc(i.name)}</b>`);
+    const cov = W.stats[by].coveredBy.map((e) => `<b>${esc(e.name)}</b>`);
     const ext = W.stats[by].myExtras.map((e) => `<b>${esc(e.name)}</b>`);
     const what = [
-      cov.length ? `${you ? "t'ha cobert" : `ha cobert a ${P}`} ${cov.join(", ")}` : "",
-      ext.length ? `ha fet de més ${ext.join(", ")}` : "",
+      cov.length ? `${you ? "t'ha cobert" : `ha cobert a ${P}`} ${[...new Set(cov)].join(", ")}` : "",
+      ext.length ? `ha fet de més ${[...new Set(ext)].join(", ")}` : "",
     ].filter(Boolean).join(" i ");
-    const sug = suggestions(P, owed, W);
     out += `<div class="callout warn"><div class="ci">💡</div><div class="cb">
-      ${byName} ${what}.
-      ${you ? "Et toca" : `A ${P} li toca`} compensar <b>${fmtPts(owed)}</b> — tria una tasca:
-      <div class="suggest">${sug.map((t) => `<button class="chip" data-act="comp" data-id="${t.id}" data-who="${P}">${esc(t.name)} <span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}</div>
+      ${byName} ${what}. ${you ? "Et toca" : `A ${P} li toca`} compensar <b>${fmtPts(owed)}</b> — tria una tasca:
+      <div class="suggest">${suggestions(owed, W).map((t) => `<button class="chip" data-act="comp" data-id="${t.id}" data-who="${P}">${esc(t.name)} <span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}</div>
     </div></div>`;
-  }
-  const now = today();
-  if (S.me && now >= W.first && now <= W.last) {
-    const mineToday = W.items.filter((i) => (i.who === S.me || i.who === "Els dos") && i.date === now && i.status === "pending");
-    if (mineToday.length) out += `<div class="callout"><div class="ci">📌</div><div class="cb">Avui et toca: ${mineToday.map((i) => `<b>${esc(i.name)}</b>`).join(", ")}</div></div>`;
   }
   return out;
 }
 
-function dayCol(W, d, i) {
-  const any = d === null;
-  const items = W.items.filter((it) => (any ? !it.date : it.date === d));
-  const order = { pending: 0, missed: 1, covered: 2, done: 3 };
-  items.sort((a, b) => order[a.status] - order[b.status] || a.who.localeCompare(b.who) || a.name.localeCompare(b.name));
-  const extras = any ? [] : W.extras.filter((e) => e.date === d);
-  const head = any
-    ? `<div class="col-h">Qualsevol dia <span>setmana</span></div>`
-    : `<div class="col-h">${DAY_NAMES[i]} <span>${parse(d).getDate()}</span></div>`;
-  return `<div class="col ${any ? "any" : ""} ${d === today() ? "today" : ""}">
-    ${head}
-    ${items.map(card).join("")}
-    ${extras.map(extraCard).join("")}
-    <button class="add" data-act="add" data-day="${d || ""}">＋ Afegir</button>
+function personCol(P, list, W) {
+  list = list.slice().sort((a, b) => (a.complete - b.complete) || a.name.localeCompare(b.name));
+  const left = sum(list.map((a) => a.left));
+  return `<div class="pcol">
+    <div class="pcol-h"><span class="dot" style="background:${COLOR[P]}"></span>${P === "Els dos" ? "Tots dos" : P}
+      <span class="pcol-n">${left ? `${left} pendent${left > 1 ? "s" : ""}` : list.length ? "tot fet ✨" : ""}</span></div>
+    ${list.map((a) => asgRow(a)).join("") || `<div class="pcol-empty">Res assignat aquesta setmana</div>`}
+    ${P !== "Els dos" ? `<button class="add" data-act="add" data-who="${P}">＋ Afegir tasca a la setmana</button>` : ""}
   </div>`;
 }
 
-function card(it) {
-  const ck = it.status === "done" ? "✓" : it.status === "covered" ? "↪" : "";
-  let meta = tagFor(it.who);
-  if (it.status === "covered") meta += `<span class="tag yel">fet per ${esc(it.log.who)}</span>`;
-  if (it.status === "done" && it.log.who !== it.who) meta += `<span class="tag gray">${esc(it.log.who)}</span>`;
-  if (it.status === "missed") meta += `<span class="tag red">no fet</span>`;
-  if (it.fixed) meta += `<span class="pts" title="${it.rotation ? "Rotació" : "Fixa"}">${it.rotation ? "🔄" : "📌"}</span>`;
-  return `<div class="card ${it.status}" data-act="item" data-key="${esc(it.key)}">
-    <div class="t"><span class="ck">${ck}</span><span class="n">${esc(it.name)}</span></div>
-    <div class="m">${meta}<span class="pts" style="margin-left:auto">${fmtPts(it.points)}</span></div>
+function asgRow(a) {
+  const many = a.times > 1;
+  const allCovered = a.complete && a.covered.length === a.done.length;
+  const box = allCovered ? "↪" : a.complete ? "✓" : many ? `${a.done.length}` : "";
+  const pills = a.done.map((e) => fits(a.who, e.who)
+    ? `<span class="tag gray">✓ ${short(e.date)}${e.who !== a.who ? " · " + esc(e.who) : ""}</span>`
+    : `<span class="tag yel">↪ ${esc(e.who)} · ${short(e.date)}</span>`).join("");
+  const dots = many ? `<span class="dots">${Array.from({ length: a.times }, (_, i) => {
+    const e = a.done[i];
+    return `<i class="${e ? (fits(a.who, e.who) ? "on" : "cov") : ""}"></i>`;
+  }).join("")}</span><span class="pts">${a.done.length}/${a.times}</span>` : "";
+  return `<div class="asg ${a.complete ? "done" : ""} ${allCovered ? "covered" : ""} ${a.missed ? "missed" : ""}" data-act="asg" data-key="${esc(a.key)}">
+    <span class="box ${many && !a.complete ? "count" : ""}">${box}</span>
+    <div class="body">
+      <div class="nm">${esc(a.name)}</div>
+      <div class="sub">${dots}${pills}${a.missed ? `<span class="tag red">${a.left} sense fer</span>` : ""}</div>
+    </div>
+    <div class="right">
+      <span class="pts">${fmtPts(a.points)}${many ? " ×" + a.times : ""}</span>
+      ${a.fixed ? `<span class="pts" title="${a.rotation ? "Rotació" : "Fixa"}">${a.rotation ? "🔄" : "📌"}</span>` : ""}
+    </div>
   </div>`;
 }
-function extraCard(e) {
-  return `<div class="card extra done" data-act="extra" data-id="${esc(e.id)}">
-    <div class="t"><span class="ck">✓</span><span class="n">${esc(e.name)}</span></div>
-    <div class="m">${tagFor(e.who)}<span class="tag gray">extra</span><span class="pts" style="margin-left:auto">+${fmtPts(e.pts)}</span></div>
+
+function timeline(W) {
+  const byDay = W.days.map((d) => ({ d, logs: W.logs.filter((e) => e.date === d) }));
+  return `<div class="section">
+    <h3 style="display:flex;justify-content:space-between;align-items:center">📅 Fet aquesta setmana
+      <button class="btn" data-act="extra">＋ Registrar una altra cosa</button></h3>
+    <div class="timeline">${byDay.map(({ d, logs }) => `
+      <div class="tl-day ${d === today() ? "today" : ""} ${d > today() ? "future" : ""}">
+        <div class="tl-d">${DAYS[dayIdx(d)]} <span>${parse(d).getDate()}</span></div>
+        <div class="tl-items">${logs.map((e) => `<button class="tl-item" data-act="logitem" data-id="${esc(e.id)}"><span class="ldot" style="background:${COLOR[e.who] || "#999"}"></span>${esc(e.name)}${e.used ? "" : ` <span class="pts">extra</span>`}</button>`).join("") || `<span class="tl-none">—</span>`}</div>
+      </div>`).join("")}
+    </div>
   </div>`;
 }
 
@@ -423,7 +423,6 @@ function statsView() {
   const rows = Object.entries(byTask).sort((a, b) => b[1].total - a[1].total);
   const max = Math.max(1, ...rows.map((r) => r[1].total));
 
-  // Últimes 8 setmanes
   const weeks = [...Array(8)].map((_, i) => mondayOf(addDays(new Date(), -7 * (7 - i))));
   const wk = weeks.map((m) => {
     const a = iso(m), b = iso(addDays(m, 6));
@@ -468,19 +467,19 @@ function tasksView() {
   const list = S.data.tasks.slice().sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.name.localeCompare(b.name));
   return `
   <div class="callout"><div class="ci">📌</div><div class="cb">
-    Les <b>tasques fixes</b> apareixen soles cada setmana. Tria de qui són i quins dies (sense dies = un cop qualsevol dia de la setmana).
+    Les <b>tasques fixes</b> s'assignen soles cada setmana. Tria de qui són i quants cops a la setmana toquen (el dia el tries quan la fas).
     <b>Rotació</b> alterna cada setmana: setmanes parells Robert, senars Emma.
   </div></div>
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>Fixa de</th><th>Dies</th><th>Última</th></tr></thead>
+    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>Fixa de</th><th>Cops/setm.</th><th>Última</th></tr></thead>
     <tbody>${list.map((t) => `<tr>
       <td>${esc(t.name)}</td>
       <td><span class="tag gray">${esc(t.category || "—")}</span></td>
       <td><input class="field" type="number" min="0" max="20" step="0.5" value="${t.points ?? ""}" data-chg="points" data-id="${t.id}"></td>
       <td><select class="field" data-chg="fixedWho" data-id="${t.id}">
-        ${["", "Robert", "Emma", "Rotació"].map((o) => `<option value="${o}" ${(t.fixedWho || "") === o ? "selected" : ""}>${o || "—"}</option>`).join("")}
+        ${["", "Robert", "Emma", "Rotació", "Els dos"].map((o) => `<option value="${o}" ${(t.fixedWho || "") === o ? "selected" : ""}>${o || "—"}</option>`).join("")}
       </select></td>
-      <td><div class="daypick">${DAYS.map((d) => `<button class="${t.fixedDays?.includes(d) ? "on" : ""}" data-act="day" data-id="${t.id}" data-d="${d}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}>${d}</button>`).join("")}</div></td>
+      <td><input class="field" type="number" min="1" max="14" step="1" value="${t.fixedWho ? t.fixedTimes || 1 : ""}" data-chg="fixedTimes" data-id="${t.id}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}></td>
       <td style="color:var(--faint);font-size:12px;white-space:nowrap">${t.lastDone ? `${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "—"}</td>
     </tr>`).join("")}</tbody>
   </table></div>
@@ -496,81 +495,108 @@ function tasksView() {
 }
 
 // ───────────── fulls (popups) ─────────────
-function sheet(html) {
-  document.getElementById("sheet-root").innerHTML = `<div class="overlay" data-act="close"><div class="sheet">${html}</div></div>`;
+// S.sheet = {type, ...}; es redibuixa amb refreshSheet() quan canvien les dades o les opcions
+function openSheet(state) { S.sheet = state; refreshSheet(); }
+function closeSheet() { S.sheet = null; document.getElementById("sheet-root").innerHTML = ""; }
+function refreshSheet() {
+  const st = S.sheet;
+  if (!st) return;
+  if (S.tab === "week") S.cur = computeWeek(S.week);
+  const html = { asg: asgSheet, pick: pickSheet, logitem: logItemSheet }[st.type]?.(st);
+  if (html == null) return closeSheet();
+  const root = document.getElementById("sheet-root");
+  const prevSearch = root.querySelector("#search")?.value;
+  root.innerHTML = `<div class="overlay" data-act="close"><div class="sheet">${html}</div></div>`;
+  const input = root.querySelector("#search");
+  if (input) {
+    if (prevSearch) { input.value = prevSearch; filterPick(); }
+    input.addEventListener("input", filterPick);
+    if (window.innerWidth > 700 && !st.focused) { input.focus(); st.focused = true; }
+  }
 }
-function closeSheet() { document.getElementById("sheet-root").innerHTML = ""; }
 
-// Data per registrar una tasca d'aquesta setmana: avui si cau dins, si no el dia planificat o el diumenge
-function logDateFor(it, W) {
+function dayChips(st, W) {
   const now = today();
-  if (it.date) return it.date <= now ? it.date : now >= W.first ? now : it.date;
-  return now >= W.first && now <= W.last ? now : now > W.last ? W.last : W.first;
+  return `<div class="daychips">${W.days.map((d, i) => `
+    <button class="${st.day === d ? "on" : ""}" data-act="sday" data-d="${d}" ${d > now ? "disabled" : ""}>
+      ${DAYS[i]}<b>${parse(d).getDate()}</b></button>`).join("")}</div>`;
+}
+function whoSeg(st, opts = WHO_ALL) {
+  return `<div class="seg">${opts.map((p) => `<button class="${st.who === p ? "on" : ""}" data-act="swho" data-who="${p}">${p === "Els dos" ? "Tots dos" : p}</button>`).join("")}</div>`;
 }
 
-function itemSheet(it) {
+// Full d'una tasca assignada: marcar-la feta (triant dia i qui) + gestionar-la
+function asgSheet(st) {
   const W = S.cur;
-  const when = it.date ? `${DAY_NAMES[(parse(it.date).getDay() + 6) % 7]} ${parse(it.date).getDate()}` : "Qualsevol dia";
-  let h = `<h4>${esc(it.name)}</h4><div class="sub">${when} · toca a ${esc(it.who)} · ${fmtPts(it.points)} ${it.fixed ? (it.rotation ? "· 🔄 rotació" : "· 📌 fixa") : ""}</div><div class="menu">`;
-  if (it.log) {
-    h += `<div class="sub" style="margin:0 8px 6px">✓ Fet per <b>${esc(it.log.who)}</b> el ${short(it.log.date)}</div>
-      <button data-act="dellog" data-id="${esc(it.log.id)}">↩️ Desfer (esborrar el registre)</button>`;
-  } else {
-    const d = logDateFor(it, W);
-    const order = S.me ? [S.me, other(S.me), "Els dos"] : WHO_ALL;
-    h += order.map((p) => `<button data-act="done" data-key="${esc(it.key)}" data-who="${p}" data-date="${d}">✅ Fet per ${p === S.me ? `mi (${p})` : p === "Els dos" ? "tots dos" : p}</button>`).join("");
+  const a = W.asg.find((x) => x.key === st.key);
+  if (!a) return null;
+  st.day ||= defaultDay(W);
+  st.who ||= S.me || (a.who === "Els dos" ? "Robert" : a.who); // per defecte: qui fa servir l'app
+  const futureWeek = W.first > today();
+  let h = `<h4>${esc(a.name)}</h4>
+    <div class="sub">Toca a ${esc(a.who === "Els dos" ? "tots dos" : a.who)} · ${a.times > 1 ? `${a.done.length}/${a.times} cops · ` : ""}${fmtPts(a.points)}${a.fixed ? (a.rotation ? " · 🔄 rotació" : " · 📌 fixa") : ""}</div>`;
+  if (!a.complete && !futureWeek) {
+    h += `<div class="sheet-label">Quin dia s'ha fet?</div>${dayChips(st, W)}
+      <div class="sheet-label">Qui l'ha fet?</div>${whoSeg(st)}
+      <button class="btn primary big-btn" data-act="markdone" data-key="${esc(a.key)}">✓ Marcar com a feta</button>`;
+  } else if (futureWeek) {
+    h += `<div class="sub">Aquesta setmana encara no ha començat.</div>`;
   }
-  if (it.planId) {
-    h += `<div class="sep"></div>`;
-    if (it.who !== "Els dos") h += `<button data-act="reassign" data-key="${esc(it.key)}" data-who="${other(it.who)}">🔁 Passar-la a ${other(it.who)}</button>`;
-    h += `<button class="danger" data-act="unplan" data-id="${esc(it.planId)}">🗑️ Treure de la setmana</button>`;
-  } else if (it.fixed) {
-    h += `<div class="sep"></div><div class="sub" style="margin:4px 8px">És una tasca fixa: es canvia a ⚙️ Tasques.</div>`;
+  if (a.done.length) {
+    h += `<div class="sheet-label">Fet</div><div class="menu">${a.done.map((e) => `
+      <div class="done-row"><span>${fits(a.who, e.who) ? "✓" : "↪"} ${DAY_NAMES[dayIdx(e.date)]} ${parse(e.date).getDate()} · ${esc(e.who)}</span>
+      <button class="icon-btn" data-act="dellog" data-id="${esc(e.id)}" title="Desfer">↩️</button></div>`).join("")}</div>`;
   }
-  sheet(h + `</div>`);
+  if (a.planId) {
+    h += `<div class="menu" style="margin-top:8px"><div class="sep"></div>`;
+    if (a.who !== "Els dos") h += `<button data-act="reassign" data-key="${esc(a.key)}" data-who="${other(a.who)}">🔁 Passar-la a ${other(a.who)}</button>`;
+    h += `<button class="danger" data-act="unplan" data-id="${esc(a.planId)}">🗑️ Treure-la de la setmana</button></div>`;
+  } else if (a.fixed) {
+    h += `<div class="sub" style="margin-top:10px">És una tasca fixa: es canvia a ⚙️ Tasques.</div>`;
+  }
+  return h;
 }
 
-function addSheet(day) {
+// Full per triar una tasca: afegir a la setmana (mode plan) o registrar una cosa feta (mode done)
+function pickSheet(st) {
   const W = S.cur;
-  const mode = S.addMode || "plan";
-  const who = S.addWho || S.me || "Robert";
-  const dayLabel = day ? `${DAY_NAMES[(parse(day).getDay() + 6) % 7]} ${parse(day).getDate()}` : "Qualsevol dia de la setmana";
+  if (st.mode === "done") st.day ||= defaultDay(W);
+  st.times ||= 1;
   const tasks = S.data.tasks.slice().sort((a, b) => a.name.localeCompare(b.name));
-  sheet(`
-    <h4>Afegir · ${dayLabel}</h4>
-    <div class="form-row" style="margin:10px 0">
-      <div class="seg">
-        <button class="${mode === "plan" ? "on" : ""}" data-act="addmode" data-m="plan" data-day="${day || ""}">🗓️ Planificar</button>
-        <button class="${mode === "done" ? "on" : ""}" data-act="addmode" data-m="done" data-day="${day || ""}">✅ Ja fet</button>
-      </div>
-      <div class="seg">${(mode === "plan" ? WHO_ALL : WHO_ALL).map((p) => `<button class="${who === p ? "on" : ""}" data-act="addwho" data-who="${p}" data-day="${day || ""}">${p}</button>`).join("")}</div>
-    </div>
-    <input class="field search" id="addsearch" placeholder="Busca o escriu una tasca nova…" autocomplete="off">
-    <div class="menu" id="addlist">
-      ${tasks.map((t) => `<button data-act="addpick" data-id="${t.id}" data-day="${day || ""}" data-name="${esc(norm(t.name))}"><span style="flex:1">${esc(t.name)}</span><span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}
-      <button data-act="addcustom" data-day="${day || ""}" id="addcustom" style="display:none">＋ <span id="addcustomlbl"></span></button>
-    </div>`);
-  const input = document.getElementById("addsearch");
-  input.addEventListener("input", () => {
-    const q = norm(input.value);
-    document.querySelectorAll("#addlist [data-act=addpick]").forEach((b) => (b.style.display = b.dataset.name.includes(q) ? "" : "none"));
-    const exact = S.data.tasks.some((t) => norm(t.name) === q);
-    document.getElementById("addcustom").style.display = q && !exact ? "" : "none";
-    document.getElementById("addcustomlbl").textContent = `“${input.value.trim()}” (1 p, sense catàleg)`;
-  });
-  if (window.innerWidth > 700) input.focus();
+  const head = st.mode === "plan"
+    ? `<h4>Afegir a la setmana de ${esc(st.who)}</h4>
+       <div class="form-row" style="margin:10px 0">${whoSeg(st)}
+         <span class="stepper">Cops <button class="icon-btn" data-act="stimes" data-d="-1">−</button><b>${st.times}</b><button class="icon-btn" data-act="stimes" data-d="1">+</button></span></div>`
+    : `<h4>Registrar una cosa feta</h4>
+       <div class="sheet-label">Quin dia?</div>${dayChips(st, W)}
+       <div class="form-row" style="margin:6px 0 10px">${whoSeg(st)}</div>`;
+  return `${head}
+    <input class="field search" id="search" placeholder="Busca o escriu una tasca nova…" autocomplete="off">
+    <div class="menu" id="picklist">
+      ${tasks.map((t) => `<button data-act="pickone" data-id="${t.id}" data-name="${esc(norm(t.name))}"><span style="flex:1">${esc(t.name)}</span><span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}
+      <button data-act="pickcustom" id="pickcustom" style="display:none">＋ <span id="pickcustomlbl"></span></button>
+    </div>`;
+}
+function filterPick() {
+  const input = document.getElementById("search");
+  const q = norm(input.value);
+  document.querySelectorAll("#picklist [data-act=pickone]").forEach((b) => (b.style.display = b.dataset.name.includes(q) ? "" : "none"));
+  const exact = S.data.tasks.some((t) => norm(t.name) === q);
+  document.getElementById("pickcustom").style.display = q && !exact ? "" : "none";
+  document.getElementById("pickcustomlbl").textContent = `“${input.value.trim()}” (1 p, sense catàleg)`;
+}
+function pickDo(task, name) {
+  const st = S.sheet, W = S.cur;
+  if (st.mode === "plan") addPlan({ taskId: task?.id || null, name, who: st.who, week: W.first, times: st.times });
+  else logTask({ taskId: task?.id || null, name, who: st.who, date: st.day, points: task ? taskPts(task) : 1 });
+  closeSheet();
 }
 
-function doAdd(day, task, name) {
-  const W = S.cur;
-  const who = S.addWho || S.me || "Robert";
-  if ((S.addMode || "plan") === "plan") {
-    addPlan({ taskId: task?.id || null, name, who, date: day || W.first, anyDay: !day });
-  } else {
-    const d = day || logDateFor({ date: null }, W);
-    logTask({ taskId: task?.id || null, name, who, date: d > today() ? today() : d, points: task ? taskPts(task) : 1 });
-  }
-  closeSheet();
+function logItemSheet(st) {
+  const e = S.data.log.find((x) => x.id === st.id);
+  if (!e) return null;
+  return `<h4>${esc(e.name)}</h4><div class="sub">${DAY_NAMES[dayIdx(e.date)]} ${parse(e.date).getDate()} · fet per ${esc(e.who)} · ${fmtPts(logPts(e))}${e.note ? ` · ${esc(e.note)}` : ""}</div>
+    <div class="menu"><button data-act="dellog" data-id="${esc(e.id)}">↩️ Desfer (esborrar el registre)</button></div>`;
 }
 
 // ───────────── accions ─────────────
@@ -582,44 +608,37 @@ const ACT = {
   close: (d, el, e) => { if (e.target === el) closeSheet(); },
   pin: () => { S.pin = document.getElementById("pin").value.trim(); localStorage.setItem("pin", S.pin); S.needPin = false; document.getElementById("app").innerHTML = `<div class="loading">Carregant…</div>`; load(); },
 
-  item: (d) => { const it = S.cur.items.find((i) => i.key === d.key); if (it) itemSheet(it); },
-  extra: (d) => {
-    const e = S.data.log.find((x) => x.id === d.id);
-    sheet(`<h4>${esc(e.name)}</h4><div class="sub">Fet per ${esc(e.who)} el ${short(e.date)} · tasca extra (no planificada) · +${fmtPts(logPts(e))}</div>
-      <div class="menu"><button data-act="dellog" data-id="${esc(e.id)}">↩️ Desfer (esborrar el registre)</button></div>`);
-  },
-  done: (d) => {
-    const it = S.cur.items.find((i) => i.key === d.key);
+  // fulls
+  asg: (d) => openSheet({ type: "asg", key: d.key }),
+  sday: (d) => { S.sheet.day = d.d; refreshSheet(); },
+  swho: (d) => { S.sheet.who = d.who; refreshSheet(); },
+  stimes: (d) => { S.sheet.times = Math.max(1, Math.min(14, (S.sheet.times || 1) + +d.d)); refreshSheet(); },
+  markdone: (d) => {
+    const a = S.cur.asg.find((x) => x.key === d.key), st = S.sheet;
     closeSheet();
-    logTask({ taskId: it.taskId, name: it.name, who: d.who, date: d.date, points: it.points });
+    logTask({ taskId: a.taskId, name: a.name, who: st.who, date: st.day, points: a.points });
   },
+  add: (d) => openSheet({ type: "pick", mode: "plan", who: d.who }),
+  extra: () => openSheet({ type: "pick", mode: "done", who: S.me || "Robert" }),
+  pickone: (d) => { const t = taskById(d.id); pickDo(t, t.name); },
+  pickcustom: () => { const n = document.getElementById("search").value.trim(); if (n) pickDo(null, n); },
+  logitem: (d) => openSheet({ type: "logitem", id: d.id }),
   dellog: (d) => { closeSheet(); deleteLog(d.id); },
   unplan: (d) => { closeSheet(); removePlan(d.id); },
   reassign: (d) => {
-    const it = S.cur.items.find((i) => i.key === d.key);
+    const a = S.cur.asg.find((x) => x.key === d.key);
+    const p = S.data.plan.find((x) => x.id === a.planId);
     closeSheet();
-    const p = S.data.plan.find((x) => x.id === it.planId);
-    removePlan(it.planId, true);
+    removePlan(a.planId, true);
     addPlan({ ...p, who: d.who });
   },
   comp: (d) => {
-    const t = taskById(d.id), W = S.cur, now = today();
-    const day = now >= W.first && now <= W.last ? now : W.first;
-    sheet(`<h4>${esc(t.name)}</h4><div class="sub">Per compensar punts · ${fmtPts(taskPts(t))}</div><div class="menu">
-      <button data-act="compplan" data-id="${t.id}" data-who="${d.who}" data-day="${day}">🗓️ Planificar-la per a ${esc(d.who)} (${short(day)})</button>
-      <button data-act="compplan" data-id="${t.id}" data-who="${d.who}" data-day="">🗓️ Planificar-la qualsevol dia</button>
-      <button data-act="compdone" data-id="${t.id}" data-who="${d.who}" data-day="${now > W.last ? W.last : now < W.first ? W.first : now}">✅ Ja l'ha fet ${esc(d.who)}</button>
-    </div>`);
+    const t = taskById(d.id);
+    // S'afegeix a la seva setmana; després es marca com a feta com qualsevol altra
+    addPlan({ taskId: t.id, name: t.name, who: d.who, week: S.cur.first, times: 1 });
   },
-  compplan: (d) => { const t = taskById(d.id); closeSheet(); addPlan({ taskId: t.id, name: t.name, who: d.who, date: d.day || S.cur.first, anyDay: !d.day }); },
-  compdone: (d) => { const t = taskById(d.id); closeSheet(); logTask({ taskId: t.id, name: t.name, who: d.who, date: d.day, points: taskPts(t) }); },
 
-  add: (d) => { S.addMode = "plan"; S.addWho = null; addSheet(d.day || null); },
-  addmode: (d) => { S.addMode = d.m; addSheet(d.day || null); },
-  addwho: (d) => { S.addWho = d.who; addSheet(d.day || null); },
-  addpick: (d) => { const t = taskById(d.id); doAdd(d.day || null, t, t.name); },
-  addcustom: (d) => { const n = document.getElementById("addsearch").value.trim(); if (n) doAdd(d.day || null, null, n); },
-
+  // Registrar
   logwho: (d) => { S.logWho = d.who; render(); },
   quicklog: (d) => {
     const t = taskById(d.id);
@@ -637,11 +656,7 @@ const ACT = {
     logTask({ taskId: null, name, who: S.logWho || S.me || "Robert", date, points: pts, note });
   },
 
-  day: (d) => {
-    const t = taskById(d.id);
-    const days = t.fixedDays.includes(d.d) ? t.fixedDays.filter((x) => x !== d.d) : DAYS.filter((x) => x === d.d || t.fixedDays.includes(x));
-    patchTask(t.id, { fixedDays: days });
-  },
+  // Tasques
   newtask: () => {
     const name = document.getElementById("newname").value.trim();
     if (!name) return toast("Escriu el nom");
@@ -649,7 +664,7 @@ const ACT = {
     const points = Number(document.getElementById("newpts").value) || 1;
     const id = tmpId();
     mutate(
-      (dd) => dd.tasks.push({ id, name, category, points, fixedWho: null, fixedDays: [] }),
+      (dd) => dd.tasks.push({ id, name, category, points, fixedWho: null, fixedTimes: null }),
       () => api("POST", "task", { name, category, points }),
       `Tasca “${name}” creada`
     );
@@ -665,17 +680,18 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target.closest("[data-chg]");
   if (el) {
-    const v = el.value;
-    if (el.dataset.chg === "points") patchTask(el.dataset.id, { points: v === "" ? null : Number(v) });
-    if (el.dataset.chg === "fixedWho") patchTask(el.dataset.id, { fixedWho: v || null });
+    const v = el.value, id = el.dataset.id;
+    if (el.dataset.chg === "points") patchTask(id, { points: v === "" ? null : Number(v) });
+    if (el.dataset.chg === "fixedWho") patchTask(id, v ? { fixedWho: v, fixedTimes: taskById(id).fixedTimes || 1 } : { fixedWho: null });
+    if (el.dataset.chg === "fixedTimes") patchTask(id, { fixedTimes: Math.max(1, Math.min(14, parseInt(v, 10) || 1)) });
   }
   if (e.target.id === "logdate") S.logDate = e.target.value;
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSheet();
   if (e.key === "Enter" && e.target.id === "pin") ACT.pin();
-  if (e.key === "Enter" && e.target.id === "addsearch") {
-    const vis = [...document.querySelectorAll("#addlist button")].find((b) => b.style.display !== "none");
+  if (e.key === "Enter" && e.target.id === "search") {
+    const vis = [...document.querySelectorAll("#picklist button")].find((b) => b.style.display !== "none");
     vis?.click();
   }
 });

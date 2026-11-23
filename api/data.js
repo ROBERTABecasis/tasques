@@ -1,4 +1,4 @@
-import { DS, queryAll, handler, httpError, title, text, select, multi, date, num, relation, checkbox } from "./_notion.js";
+import { DS, queryAll, handler, httpError, title, text, select, date, num, relation } from "./_notion.js";
 
 // GET /api/data → catàleg de tasques, planificació i historial
 export default handler(async (req) => {
@@ -21,7 +21,7 @@ export default handler(async (req) => {
       freq: select(pg, "Freqüència"),
       points: num(pg, "Punts"),
       fixedWho: select(pg, "Fixa de"),
-      fixedDays: multi(pg, "Dies fixos"),
+      fixedTimes: num(pg, "Cops per setmana"),
       lastDone: date(pg, "Darrera vegada fet"),
       lastWho: select(pg, "Qui ho ha fet per ultim cop"),
     })),
@@ -42,10 +42,10 @@ export default handler(async (req) => {
         taskId: relation(pg, "Tasca")[0] || null,
         name: title(pg, "Nom"),
         who: select(pg, "Qui"),
-        date: date(pg, "Dia"),
-        anyDay: checkbox(pg, "Qualsevol dia"),
+        week: date(pg, "Setmana"),
+        times: num(pg, "Cops"),
       }))
-      .filter((e) => e.date && e.who),
+      .filter((e) => e.week && e.who),
     updated: new Date().toISOString(),
   };
 });

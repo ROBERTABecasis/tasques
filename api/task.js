@@ -1,10 +1,10 @@
-import { DS, notion, handler, httpError, w, isId, person, days } from "./_notion.js";
+import { DS, notion, handler, httpError, w, isId, person } from "./_notion.js";
 
 const CATEGORIES = ["Cuina", "Neteja", "Compres", "Roba", "Organització", "Altre"];
-const FIXED = ["Robert", "Emma", "Rotació"];
+const FIXED = ["Robert", "Emma", "Rotació", "Els dos"];
 
 // POST  /api/task {name, category?, points?}              → crea una tasca nova al catàleg
-// PATCH /api/task {id, points?, fixedWho?, fixedDays?}    → edita punts / tasca fixa
+// PATCH /api/task {id, points?, fixedWho?, fixedTimes?}   → edita punts / tasca fixa
 export default handler(async (req, body) => {
   if (req.method === "POST") {
     const name = String(body.name || "").trim();
@@ -30,7 +30,11 @@ export default handler(async (req, body) => {
       if (body.fixedWho && !FIXED.includes(body.fixedWho)) person(body.fixedWho, false);
       props["Fixa de"] = w.select(body.fixedWho || null);
     }
-    if ("fixedDays" in body) props["Dies fixos"] = w.multi(days(body.fixedDays));
+    if ("fixedTimes" in body) {
+      const t = body.fixedTimes === null || body.fixedTimes === "" ? null : Number(body.fixedTimes);
+      if (t !== null && (!Number.isInteger(t) || t < 1 || t > 14)) throw httpError(400, "Cops no vàlids");
+      props["Cops per setmana"] = w.num(t);
+    }
     if (!Object.keys(props).length) throw httpError(400, "Res a canviar");
 
     const page = await notion("GET", `/pages/${id}`);

@@ -2,20 +2,22 @@ import { DS, notion as raw, tokenFor, handler, httpError, w, isDate, isId, perso
 
 const notion = (method, path, body) => raw(method, path, body, tokenFor(DS.plan));
 
-// POST   /api/plan {taskId, name, who, date, anyDay?} → planifica una tasca per a un dia (o per a la setmana)
+// POST   /api/plan {taskId, name, who, week, times?} → assigna una tasca a algú per a una setmana (week = dilluns)
 // DELETE /api/plan?id=…                               → la treu de la planificació
 export default handler(async (req, body) => {
   if (req.method === "POST") {
-    const { taskId, name, who, anyDay } = body;
-    if (!name || !isDate(body.date)) throw httpError(400, "Falten dades");
+    const { taskId, name, who, week } = body;
+    const times = body.times == null ? 1 : Number(body.times);
+    if (!name || !isDate(week)) throw httpError(400, "Falten dades");
+    if (!Number.isInteger(times) || times < 1 || times > 14) throw httpError(400, "Cops no vàlids");
     if (taskId && !isId(taskId)) throw httpError(400, "Tasca no vàlida");
     person(who);
 
     const props = {
       Nom: w.title(name),
       Qui: w.select(who),
-      Dia: w.date(body.date),
-      "Qualsevol dia": w.checkbox(anyDay),
+      Setmana: w.date(week),
+      Cops: w.num(times),
     };
     const create = (p) => notion("POST", "/pages", { parent: { type: "data_source_id", data_source_id: DS.plan }, properties: p });
     let page;

@@ -12,12 +12,12 @@ const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const daysAgo = (k) => { const d = new Date(); d.setDate(d.getDate() - k); return iso(d); };
 
-const T = (name, category, points, fixedWho = null, fixedDays = []) => ({ id: id(), name, category, points, fixedWho, fixedDays, lastDone: null, lastWho: null, freq: null });
+const T = (name, category, points, fixedWho = null, fixedTimes = null) => ({ id: id(), name, category, points, fixedWho, fixedTimes, lastDone: null, lastWho: null, freq: null });
 const tasks = [
-  T("Cuinar", "Cuina", 2), T("Fregar els plats", "Cuina", 1, "Rotació", ["Dl", "Dt", "Dc", "Dj", "Dv", "Ds", "Dg"]),
-  T("Netejar la cuina", "Cuina", 3), T("Netejar el bany", "Neteja", 4, "Emma", []), T("Fregar el terra", "Neteja", 3, "Robert", ["Dc"]),
-  T("Escombrar / passar l'aspirador", "Neteja", 3), T("Treure les escombraries", "Neteja", 1, "Robert", ["Dl", "Dj"]), T("treure caques", "Neteja", 1),
-  T("Posar la rentadora", "Roba", 1), T("Estendre la roba", "Roba", 1), T("Plegar i guardar la roba", "Roba", 2), T("Fer la compra", "Compres", 3, "Emma", ["Ds"]),
+  T("Cuinar", "Cuina", 2), T("Fregar els plats", "Cuina", 2, "Rotació", 7),
+  T("Netejar la cuina", "Cuina", 3), T("Netejar el bany", "Neteja", 4, "Emma", 1), T("Fregar el terra", "Neteja", 3, "Robert", 1),
+  T("Escombrar / passar l'aspirador", "Neteja", 3), T("Treure les escombraries", "Neteja", 1, "Robert", 3), T("treure caques", "Neteja", 1),
+  T("Posar la rentadora", "Roba", 1), T("Estendre la roba", "Roba", 1), T("Plegar i guardar la roba", "Roba", 2), T("Fer la compra", "Compres", 3, "Emma", 1),
   T("Organitzar la nevera", "Organització", 2), T("Ordenar", "Organització", 2), T("Fer el llit", "Organització", 1), T("Treure la pols", "Neteja", 2), T("Netejar vidres i miralls", "Neteja", 3),
 ];
 const byName = (s) => tasks.find((t) => t.name === s);
@@ -44,7 +44,7 @@ http.createServer(async (req, res) => {
       return json(res, 200, { id: e.id });
     }
     if (p === "/api/log" && req.method === "DELETE") { const i = log.findIndex((x) => x.id === qid); if (i >= 0) log.splice(i, 1); return json(res, 200, { ok: true }); }
-    if (p === "/api/plan" && req.method === "POST") { const e = { id: id(), ...b, anyDay: !!b.anyDay }; plan.push(e); return json(res, 200, { id: e.id }); }
+    if (p === "/api/plan" && req.method === "POST") { const e = { id: id(), ...b, times: b.times || 1 }; plan.push(e); return json(res, 200, { id: e.id }); }
     if (p === "/api/plan" && req.method === "DELETE") { const i = plan.findIndex((x) => x.id === qid); if (i >= 0) plan.splice(i, 1); return json(res, 200, { ok: true }); }
     if (p === "/api/task" && req.method === "PATCH") { Object.assign(tasks.find((t) => t.id === b.id), b); return json(res, 200, { ok: true }); }
     if (p === "/api/task" && req.method === "POST") { const t = T(b.name, b.category, b.points); tasks.push(t); return json(res, 200, { id: t.id }); }
