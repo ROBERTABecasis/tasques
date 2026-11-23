@@ -4,9 +4,16 @@ import { DS, queryAll, handler, httpError, title, text, select, multi, date, num
 export default handler(async (req) => {
   if (req.method !== "GET") throw httpError(405, "Mètode no permès");
 
-  const [tasks, log, plan] = await Promise.all([queryAll(DS.tasks), queryAll(DS.log), queryAll(DS.plan)]);
+  const warnings = [];
+  const [tasks, log, plan] = await Promise.all([
+    queryAll(DS.tasks),
+    queryAll(DS.log),
+    // Si la integració encara no té accés a la base de planificació, l'app funciona igualment
+    queryAll(DS.plan).catch((e) => { warnings.push("plan:" + e.message); return []; }),
+  ]);
 
   return {
+    warnings,
     tasks: tasks.map((pg) => ({
       id: pg.id,
       name: title(pg, "Tasca"),

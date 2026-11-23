@@ -290,6 +290,8 @@ function scoreCard(P, W) {
 
 function callouts(W) {
   let out = "";
+  if (S.data.warnings?.some((w) => w.startsWith("plan:")))
+    out += `<div class="callout warn"><div class="ci">⚠️</div><div class="cb">La integració de Notion no té accés a <b>🗓️ Planificació setmanal</b>: les fixes i el registre funcionen, però no es pot planificar a mà. A Notion: obre la base → <b>···</b> → Connexions → afegeix la integració.</div></div>`;
   const order = S.me ? [S.me, other(S.me)] : PEOPLE;
   for (const P of order) {
     const st = W.stats[P];
