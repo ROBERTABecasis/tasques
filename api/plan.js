@@ -3,8 +3,8 @@ import { DS, notion as raw, tokenFor, handler, httpError, w, isDate, isId, perso
 const notion = (method, path, body) => raw(method, path, body, tokenFor(DS.plan));
 
 // POST   /api/plan {taskId, name, who, week, times?}            → assigna una tasca a algú per a una setmana (week = dilluns)
-// POST   /api/plan {week, auto: true, items: [...], replace?}    → desa el repartiment automàtic de la setmana
-// PATCH  /api/plan {id, who}                                     → canvia de qui és
+// POST   /api/plan {week, auto: true, items, replace?, removeIds?} → desa el repartiment automàtic de la setmana
+// PATCH  /api/plan {id, who?, times?}                           → canvia de qui és o quantes vegades (0 = treta)
 // DELETE /api/plan?id=…                                         → la treu de la planificació
 export default handler(async (req, body) => {
   if (req.method === "POST" && body.auto) return saveAuto(body);
@@ -15,11 +15,14 @@ export default handler(async (req, body) => {
   }
 
   if (req.method === "PATCH") {
-    const { id, who } = body;
+    const { id } = body;
     if (!isId(id)) throw httpError(400, "id no vàlid");
-    person(who);
+    const props = {};
+    if ("who" in body) props.Qui = w.select(person(body.who));
+    if ("times" in body) props.Cops = w.num(validTimes(body.times));
+    if (!Object.keys(props).length) throw httpError(400, "Res a canviar");
     await checkPlanPage(id);
-    await notion("PATCH", `/pages/${id}`, { properties: { Qui: w.select(who) } });
+    await notion("PATCH", `/pages/${id}`, { properties: props });
     return { ok: true };
   }
 
@@ -39,10 +42,15 @@ async function checkPlanPage(id) {
   if (page.parent?.data_source_id !== DS.plan) throw httpError(400, "No és de la planificació");
 }
 
+function validTimes(v) {
+  const t = v == null ? 1 : Number(v);
+  if (!Number.isInteger(t) || t < 0 || t > 14) throw httpError(400, "Vegades no vàlides");
+  return t;
+}
+
 async function createEntry({ taskId, name, who, week, times }, auto) {
-  times = times == null ? 1 : Number(times);
+  times = validTimes(times);
   if (!name || !isDate(week)) throw httpError(400, "Falten dades");
-  if (!Number.isInteger(times) || times < 1 || times > 14) throw httpError(400, "Cops no vàlids");
   if (taskId && !isId(taskId)) throw httpError(400, "Tasca no vàlida");
   person(who);
 
@@ -59,14 +67,20 @@ async function createEntry({ taskId, name, who, week, times }, auto) {
 }
 
 // Repartiment automàtic: només es crea si la setmana encara no en té (o si replace = true, el substitueix)
-async function saveAuto({ week, items, replace }) {
+async function saveAuto({ week, items, replace, removeIds = [] }) {
   if (!isDate(week) || !Array.isArray(items) || items.length > 40) throw httpError(400, "Dades no vàlides");
+  if (!Array.isArray(removeIds) || removeIds.length > 60 || !removeIds.every(isId)) throw httpError(400, "removeIds no vàlids");
   const existing = await notion("POST", `/data_sources/${DS.plan}/query`, {
     page_size: 100,
     filter: { and: [{ property: "Setmana", date: { equals: week } }, { property: "Auto", checkbox: { equals: true } }] },
   });
   if (existing.results.length && !replace) return { skipped: true };
   await inBatches(existing.results, (pg) => notion("PATCH", `/pages/${pg.id}`, { in_trash: true }));
+  // les posades a mà que es tornen a repartir (només si són d'aquesta base i d'aquesta setmana)
+  await inBatches(removeIds, async (id) => {
+    const pg = await notion("GET", `/pages/${id}`);
+    if (pg.parent?.data_source_id === DS.plan && pg.properties?.Setmana?.date?.start?.slice(0, 10) === week) await notion("PATCH", `/pages/${id}`, { in_trash: true });
+  });
   const pages = await inBatches(items, (it) => createEntry({ ...it, week }, true));
   return { ids: pages.map((p) => p.id) };
 }

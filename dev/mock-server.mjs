@@ -53,13 +53,13 @@ http.createServer(async (req, res) => {
     if (p === "/api/plan" && req.method === "POST" && b.auto) {
       const has = plan.some((x) => x.week === b.week && x.auto);
       if (has && !b.replace) return json(res, 200, { skipped: true });
-      for (let i = plan.length - 1; i >= 0; i--) if (plan[i].week === b.week && plan[i].auto) plan.splice(i, 1);
+      for (let i = plan.length - 1; i >= 0; i--) if ((plan[i].week === b.week && plan[i].auto) || (b.removeIds || []).includes(plan[i].id)) plan.splice(i, 1);
       const ids = b.items.map((it) => { const e = { id: id(), ...it, week: b.week, auto: true }; plan.push(e); return e.id; });
       return json(res, 200, { ids });
     }
-    if (p === "/api/plan" && req.method === "PATCH") { const e = plan.find((x) => x.id === b.id); if (e) e.who = b.who; return json(res, 200, { ok: true }); }
+    if (p === "/api/plan" && req.method === "PATCH") { const e = plan.find((x) => x.id === b.id); if (e) { if (b.who) e.who = b.who; if (b.times != null) e.times = b.times; } return json(res, 200, { ok: true }); }
     if (p === "/api/task" && req.method === "DELETE") { const i = tasks.findIndex((x) => x.id === qid); if (i >= 0) tasks.splice(i, 1); return json(res, 200, { ok: true }); }
-    if (p === "/api/plan" && req.method === "POST") { const e = { id: id(), ...b, times: b.times || 1 }; plan.push(e); return json(res, 200, { id: e.id }); }
+    if (p === "/api/plan" && req.method === "POST") { const e = { id: id(), ...b, times: b.times ?? 1 }; plan.push(e); return json(res, 200, { id: e.id }); }
     if (p === "/api/plan" && req.method === "DELETE") { const i = plan.findIndex((x) => x.id === qid); if (i >= 0) plan.splice(i, 1); return json(res, 200, { ok: true }); }
     if (p === "/api/task" && req.method === "PATCH") { Object.assign(tasks.find((t) => t.id === b.id), b); return json(res, 200, { ok: true }); }
     if (p === "/api/task" && req.method === "POST") { const t = T(b.name, b.category, b.points); tasks.push(t); return json(res, 200, { id: t.id }); }
