@@ -24,7 +24,8 @@ La integració de Notion ha de tenir accés a les tres bases (a cada base: `··
 
 Variables d'entorn (Settings → Environment Variables, o `vercel env add`):
 
-- `NOTION_TOKEN` — token de la integració de Notion
+- `NOTION_TOKEN` — token de la integració "tasques" (Tasques de la llar + Historial)
+- `NOTION_TOKEN_PLAN` — token de la integració "planning" (Planificació setmanal). Opcional: si no hi és, s'usa `NOTION_TOKEN`
 - `APP_PIN` — PIN que es demana el primer cop a cada dispositiu (opcional però recomanat)
 
 Desplegar: `vercel --prod`

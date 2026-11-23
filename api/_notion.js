@@ -10,8 +10,10 @@ const BASE = "https://api.notion.com/v1";
 const PEOPLE = ["Robert", "Emma", "Els dos"];
 const DAYS = ["Dl", "Dt", "Dc", "Dj", "Dv", "Ds", "Dg"];
 
-export async function notion(method, path, body) {
-  const token = process.env.NOTION_TOKEN;
+// La base de planificació pot anar amb una integració pròpia (NOTION_TOKEN_PLAN); si no, s'usa NOTION_TOKEN
+export const tokenFor = (dsId) => (dsId === DS.plan && process.env.NOTION_TOKEN_PLAN) || process.env.NOTION_TOKEN;
+
+export async function notion(method, path, body, token = process.env.NOTION_TOKEN) {
   if (!token) throw httpError(500, "Falta NOTION_TOKEN a Vercel");
   const res = await fetch(BASE + path, {
     method,
@@ -35,7 +37,7 @@ export async function queryAll(dsId, extra = {}) {
       page_size: 100,
       ...extra,
       ...(cursor ? { start_cursor: cursor } : {}),
-    });
+    }, tokenFor(dsId));
     out.push(...r.results);
     cursor = r.has_more ? r.next_cursor : null;
   } while (cursor);
