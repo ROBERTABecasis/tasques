@@ -340,16 +340,6 @@ function defaultDay(W) {
   return now < W.first ? W.first : now > W.last ? W.last : now;
 }
 
-// Suggeriments per compensar punts
-function suggestions(owed, W) {
-  const busy = new Set(W.asg.filter((a) => !a.complete).map((a) => a.taskId));
-  const doneIds = new Set(W.logs.map((e) => e.taskId).filter(Boolean));
-  return S.data.tasks
-    .filter((t) => !busy.has(t.id) && !doneIds.has(t.id))
-    .sort((a, b) => Math.abs(taskPts(a) - owed) - Math.abs(taskPts(b) - owed) || (a.lastDone || "").localeCompare(b.lastDone || ""))
-    .slice(0, 5);
-}
-
 // ───────────── render ─────────────
 function render() {
   const app = document.getElementById("app");
@@ -417,8 +407,6 @@ function scoreCard(P, W) {
   const st = W.stats[P];
   const pct = st.planned ? Math.min(100, (st.earned / st.planned) * 100) : st.earned ? 100 : 0;
   let line = `<b>${st.slotsDone}/${st.slots}</b> fetes`;
-  if (st.balance < 0) line += ` · <span style="color:#d9730d">deu ${fmtPts(-st.balance)}</span>`;
-  else if (st.balance > 0) line += ` · <span style="color:#448361">+${fmtPts(st.balance)} a favor</span>`;
   return `<div class="score ${S.me === P ? "me" : ""}">
     <div class="who"><span class="dot" style="background:${COLOR[P]}"></span>${P.toUpperCase()}</div>
     <div class="big">${fmtPts(st.earned).replace(" p", "")}<small> / ${fmtPts(st.planned)}</small></div>
@@ -431,23 +419,6 @@ function callouts(W) {
   let out = "";
   if (S.data.warnings?.some((w) => w.startsWith("plan:")))
     out += `<div class="callout warn"><div class="ci">⚠️</div><div class="cb">La integració de Notion no té accés a <b>🗓️ Planificació setmanal</b>: les fixes i el registre funcionen, però no es pot afegir tasques a la setmana.</div></div>`;
-  const order = S.me ? [S.me, other(S.me)] : PEOPLE;
-  for (const P of order) {
-    const st = W.stats[P];
-    if (st.balance >= 0) continue;
-    const owed = -st.balance, you = P === S.me, by = other(P);
-    const byName = you ? (by === "Emma" ? "L'Emma" : "En Robert") : by;
-    const cov = W.stats[by].coveredBy.map((e) => `<b>${esc(e.name)}</b>`);
-    const ext = W.stats[by].myExtras.map((e) => `<b>${esc(e.name)}</b>`);
-    const what = [
-      cov.length ? `${you ? "t'ha cobert" : `ha cobert a ${P}`} ${[...new Set(cov)].join(", ")}` : "",
-      ext.length ? `ha fet de més ${[...new Set(ext)].join(", ")}` : "",
-    ].filter(Boolean).join(" i ");
-    out += `<div class="callout warn"><div class="ci">💡</div><div class="cb">
-      ${byName} ${what}. ${you ? "Et toca" : `A ${P} li toca`} compensar <b>${fmtPts(owed)}</b> — tria una tasca:
-      <div class="suggest">${suggestions(owed, W).map((t) => `<button class="chip" data-act="comp" data-id="${t.id}" data-who="${P}">${esc(t.name)} <span class="pts">${fmtPts(taskPts(t))}</span></button>`).join("")}</div>
-    </div></div>`;
-  }
   return out;
 }
 
@@ -578,43 +549,57 @@ function statsView() {
 }
 
 // ── Catàleg de tasques ──
+const WHO_INFO = {
+  "": ["No surt a la setmana", "Només si l'afegiu a mà o l'apunteu com a extra"],
+  Robert: ["Sempre Robert", "Cada setmana li surt a en Robert"],
+  Emma: ["Sempre Emma", "Cada setmana li surt a l'Emma"],
+  "Els dos": ["Tots dos", "Cada setmana surt als dos"],
+  Repartir: ["🎲 Repartir", "L'app la dona a un o altre perquè tingueu els mateixos punts"],
+  "Rotació": ["🔄 Alternar", "Una setmana Robert, la següent Emma"],
+};
+function whoChip(t) {
+  const w = t.fixedWho || "";
+  if (!w) return `<span class="tag gray">no surt</span>`;
+  if (w === "Repartir") return `<span class="tag gray">🎲 repartir</span>`;
+  if (w === "Rotació") return `<span class="tag gray">🔄 alternar</span>`;
+  return tagFor(w);
+}
 function tasksView() {
-  const list = S.data.tasks.slice().sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.name.localeCompare(b.name));
   const W = computeWeek(mondayOf(new Date()));
-  const WHO_OPTS = [["", "—"], ["Robert", "Robert"], ["Emma", "Emma"], ["Repartir", "🎲 Repartir"], ["Rotació", "🔄 Rotació"], ["Els dos", "Tots dos"]];
+  const cats = [...new Set([...CATEGORIES, ...S.data.tasks.map((t) => t.category || "Altre")])];
+  const groups = cats.map((c) => [c, S.data.tasks.filter((t) => (t.category || "Altre") === c).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, l]) => l.length);
   return `
-  <div class="callout"><div class="ci">⚙️</div><div class="cb">
-    <b>De qui</b>: <b>Robert</b>/<b>Emma</b>/<b>Tots dos</b> = sempre de la mateixa persona ·
-    <b>🎲 Repartir</b> = l'app la reparteix cada setmana perquè els dos tingueu els mateixos punts ·
-    <b>🔄 Rotació</b> = alterna cada setmana · <b>—</b> = no surt a la setmana (es pot fer igualment com a extra).<br>
-    <b>Vegades/setm.</b> quantes vegades toca · <b>Màx/setm.</b> quantes es poden fer com a màxim (buit = sense límit).
-    Per repartir ara mateix, a 🗓️ Setmana → <b>🎲 Repartir</b>.
-    <div style="margin-top:6px;color:var(--muted)">Aquesta setmana: Robert <b>${fmtPts(W.stats.Robert.planned)}</b> · Emma <b>${fmtPts(W.stats.Emma.planned)}</b></div>
-  </div></div>
-  <div class="table-wrap"><table class="table">
-    <thead><tr><th>Tasca</th><th>Categoria</th><th>Punts</th><th>De qui</th><th>Vegades/setm.</th><th title="Quants cops es pot fer com a màxim cada setmana (buit = sense límit)">Màx/setm.</th><th>Última</th><th></th></tr></thead>
-    <tbody>${list.map((t) => `<tr>
-      <td><input class="field name-input" value="${esc(t.name)}" data-chg="name" data-id="${t.id}"></td>
-      <td><select class="field" data-chg="category" data-id="${t.id}">${CATEGORIES.map((c) => `<option ${t.category === c ? "selected" : ""}>${c}</option>`).join("")}</select></td>
-      <td><input class="field" type="number" min="0" max="20" step="0.5" value="${t.points ?? ""}" data-chg="points" data-id="${t.id}"></td>
-      <td><select class="field" data-chg="fixedWho" data-id="${t.id}">
-        ${WHO_OPTS.map(([v, l]) => `<option value="${v}" ${(t.fixedWho || "") === v ? "selected" : ""}>${l}</option>`).join("")}
-      </select></td>
-      <td><input class="field" type="number" min="1" max="${t.maxWeek || 14}" step="1" value="${t.fixedWho ? Math.min(t.fixedTimes || 1, t.maxWeek || 14) : ""}" data-chg="fixedTimes" data-id="${t.id}" ${t.fixedWho ? "" : "disabled style='opacity:.35'"}></td>
-      <td><input class="field" type="number" min="1" max="14" step="1" placeholder="—" value="${t.maxWeek ?? ""}" data-chg="maxWeek" data-id="${t.id}"></td>
-      <td style="color:var(--faint);font-size:12px;white-space:nowrap">${t.lastDone ? `${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "—"}</td>
-      <td><button class="icon-btn" data-act="deltask" data-id="${t.id}" title="Esborrar la tasca">🗑️</button></td>
-    </tr>`).join("")}</tbody>
-  </table></div>
-  <div class="section" style="margin-top:20px">
-    <h3>Nova tasca</h3>
-    <div class="form-row" style="color:inherit">
-      <input class="field" id="newname" placeholder="Nom de la tasca" style="flex:1;min-width:180px">
-      <select class="field" id="newcat">${CATEGORIES.map((c) => `<option>${c}</option>`).join("")}</select>
-      <input class="field" id="newpts" type="number" min="0" max="20" value="2" style="width:64px"> <span style="color:var(--muted)">punts</span>
-      <button class="btn primary" data-act="newtask">Afegir</button>
-    </div>
-  </div>`;
+  <div class="sub-note">Toca una tasca per canviar-la. Aquesta setmana: ${tagFor("Robert")} <b>${fmtPts(W.stats.Robert.planned)}</b> · ${tagFor("Emma")} <b>${fmtPts(W.stats.Emma.planned)}</b></div>
+  ${groups.map(([c, l]) => `<div class="section"><h3>${esc(c)}</h3><div class="tlist">${l.map((t) => `
+    <button class="trow" data-act="tedit" data-id="${t.id}">
+      <span class="tn">${esc(t.name)}</span>
+      ${whoChip(t)}
+      ${t.fixedWho && weekTimes(t) > 1 ? `<span class="pts">${weekTimes(t)}×</span>` : ""}
+      <span class="pts">${fmtPts(taskPts(t))}</span>
+    </button>`).join("")}</div></div>`).join("")}
+  <button class="add" data-act="tnew" style="margin-top:14px">＋ Nova tasca</button>`;
+}
+
+// Full per editar una tasca
+function taskSheet(st) {
+  if (st.isNew) return `<h4>Nova tasca</h4>
+    <div class="sheet-label">Nom</div><input class="field" id="newname" placeholder="p. ex. Netejar el forn" style="width:100%">
+    <div class="sheet-label">Punts (com més feina, més punts)</div><input class="field" id="newpts" type="number" min="0" max="20" value="2" style="width:80px">
+    <div class="sheet-label">Categoria</div><select class="field" id="newcat">${CATEGORIES.map((c) => `<option>${c}</option>`).join("")}</select>
+    <button class="btn primary big-btn" data-act="newtask">Crear</button>`;
+  const t = taskById(st.id);
+  if (!t) return null;
+  const w = t.fixedWho || "", n = weekTimes(t), maxT = t.maxWeek || 14;
+  const stepper = (field, val, min, max, label) => `<span class="stepper"><button class="icon-btn" data-act="tstep" data-f="${field}" data-d="-1" ${val === null || val <= min ? "disabled" : ""}>−</button><b>${label ?? val}</b><button class="icon-btn" data-act="tstep" data-f="${field}" data-d="1" ${val !== null && val >= max ? "disabled" : ""}>+</button></span>`;
+  return `<input class="field name-input title-input" value="${esc(t.name)}" data-chg="name" data-id="${t.id}">
+    <div class="sub">${t.lastDone ? `Última vegada: ${short(t.lastDone)} · ${esc(t.lastWho || "")}` : "Encara no s'ha fet mai"}</div>
+    <div class="sheet-label">Punts</div>${stepper("points", taskPts(t), 0, 20, fmtPts(taskPts(t)))}
+    <div class="sheet-label">A qui li toca cada setmana?</div>
+    <div class="whopick">${Object.entries(WHO_INFO).map(([v, [l, d]]) => `<button class="${w === v ? "on" : ""}" data-act="tfwho" data-v="${v}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>
+    ${w ? `<div class="sheet-label">Quantes vegades per setmana?</div>${stepper("fixedTimes", n, 1, maxT)}` : ""}
+    <div class="sheet-label">Límit: com a màxim cops per setmana</div>${stepper("maxWeek", t.maxWeek ?? null, 1, 14, t.maxWeek ?? "sense límit")}
+    <div class="sheet-label">Categoria</div><select class="field" data-chg="category" data-id="${t.id}">${CATEGORIES.map((c) => `<option ${t.category === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+    <div class="menu" style="margin-top:14px"><div class="sep"></div><button class="danger" data-act="deltask" data-id="${t.id}">🗑️ Esborrar la tasca</button></div>`;
 }
 
 // ───────────── fulls (popups) ─────────────
@@ -625,7 +610,7 @@ function refreshSheet() {
   const st = S.sheet;
   if (!st) return;
   if (S.tab === "week") S.cur = computeWeek(S.week);
-  const html = { asg: asgSheet, pick: pickSheet, logitem: logItemSheet, split: splitSheet }[st.type]?.(st);
+  const html = { asg: asgSheet, pick: pickSheet, logitem: logItemSheet, split: splitSheet, task: taskSheet }[st.type]?.(st);
   if (html == null) return closeSheet();
   const root = document.getElementById("sheet-root");
   const prevSearch = root.querySelector("#search")?.value;
@@ -802,15 +787,26 @@ const ACT = {
   },
   deltask: (d) => {
     const t = taskById(d.id);
-    if (confirm(`Esborrar “${t.name}”?\nAnirà a la paperera de Notion (es pot recuperar des d'allà). L'historial es manté.`)) deleteTask(d.id);
-  },
-  comp: (d) => {
-    const t = taskById(d.id);
-    // S'afegeix a la seva setmana; després es marca com a feta com qualsevol altra
-    addPlan({ taskId: t.id, name: t.name, who: d.who, week: S.cur.first, times: 1 });
+    if (confirm(`Esborrar “${t.name}”?\nAnirà a la paperera de Notion (es pot recuperar des d'allà). L'historial es manté.`)) { closeSheet(); deleteTask(d.id); }
   },
 
   // Tasques
+  tedit: (d) => openSheet({ type: "task", id: d.id }),
+  tnew: () => openSheet({ type: "task", isNew: true }),
+  tfwho: (d) => {
+    const t = taskById(S.sheet.id);
+    patchTask(t.id, d.v ? { fixedWho: d.v, fixedTimes: t.fixedTimes || defaultTimes(t) } : { fixedWho: null });
+  },
+  tstep: (d) => {
+    const t = taskById(S.sheet.id), k = +d.d;
+    if (d.f === "points") patchTask(t.id, { points: Math.max(0, Math.min(20, taskPts(t) + k)) });
+    if (d.f === "fixedTimes") patchTask(t.id, { fixedTimes: Math.max(1, Math.min(t.maxWeek || 14, weekTimes(t) + k)) });
+    if (d.f === "maxWeek") {
+      const m = t.maxWeek == null ? (k > 0 ? Math.max(1, weekTimes(t)) : null) : t.maxWeek + k;
+      const nm = m == null || m > 14 ? null : Math.max(1, m);
+      patchTask(t.id, nm && (t.fixedTimes || 0) > nm ? { maxWeek: nm, fixedTimes: nm } : { maxWeek: nm });
+    }
+  },
   newtask: () => {
     const name = document.getElementById("newname").value.trim();
     if (!name) return toast("Escriu el nom");
@@ -822,6 +818,7 @@ const ACT = {
       () => api("POST", "task", { name, category, points }),
       `Tasca “${name}” creada`
     );
+    closeSheet();
   },
 };
 

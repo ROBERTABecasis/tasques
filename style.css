@@ -216,3 +216,16 @@ input,select,textarea{font:inherit;color:inherit}
   .people{grid-template-columns:1fr}
   .bar-row{grid-template-columns:110px 1fr 56px}
 }
+
+/* Tasques: llista + full d'edició */
+.sub-note{font-size:13px;color:var(--muted);margin:4px 0 6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.tlist{display:flex;flex-direction:column}
+.trow{display:flex;align-items:center;gap:8px;padding:9px 6px;border-bottom:1px solid var(--line);text-align:left;width:100%;font-size:15px}
+.trow:hover{background:var(--hover)}
+.trow .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.title-input{font-size:20px;font-weight:600;padding:4px 6px;margin-bottom:2px}
+.whopick{display:flex;flex-direction:column;gap:4px}
+.whopick button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:6px}
+.whopick button b{font-weight:500;font-size:14px}
+.whopick button span{font-size:12px;color:var(--muted)}
+.whopick button.on{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
