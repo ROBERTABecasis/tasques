@@ -11,6 +11,7 @@ function weekRange(d) {
 }
 
 // POST   /api/log  {taskId?, name, who, date, points?, note?}  → registra una tasca feta
+// PATCH  /api/log  {id, who?, date?}                          → corregeix qui / quin dia
 // DELETE /api/log?id=…                                         → l'esborra (paperera de Notion)
 export default handler(async (req, body) => {
   if (req.method === "POST") {
@@ -63,6 +64,21 @@ export default handler(async (req, body) => {
       }
     }
     return { id: page.id };
+  }
+
+  // PATCH /api/log {id, who?, date?} → corregeix qui l'ha fet o el dia
+  if (req.method === "PATCH") {
+    const { id, who } = body;
+    if (!isId(id)) throw httpError(400, "id no vàlid");
+    if (body.date !== undefined && !isDate(body.date)) throw httpError(400, "Data no vàlida");
+    const page = await notion("GET", `/pages/${id}`);
+    if (page.parent?.data_source_id !== DS.log) throw httpError(400, "No és del historial");
+    const props = {};
+    if (who !== undefined) props.Qui = w.select(person(who));
+    if (body.date !== undefined) props.Data = w.date(body.date);
+    if (!Object.keys(props).length) throw httpError(400, "Res a canviar");
+    await notion("PATCH", `/pages/${id}`, { properties: props });
+    return { ok: true };
   }
 
   if (req.method === "DELETE") {

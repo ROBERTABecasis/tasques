@@ -128,6 +128,15 @@ function deleteLog(id, silent) {
     !silent && e ? () => logTask(e, true) : null
   );
 }
+function patchLog(id, changes) {
+  return mutate(
+    (d) => { const e = d.log.find((x) => x.id === id); if (e) Object.assign(e, changes); },
+    () => api("PATCH", "log", { id, ...changes }),
+    changes.who ? `✓ Ara consta fet per ${whoLabel(changes.who)}` : "✓ Canviat"
+  );
+}
+// Botons per canviar qui ha fet un registre
+const logWhoSeg = (e) => `<div class="seg">${WHO_ALL.map((p) => `<button class="${e.who === p ? "on" : ""}" data-act="logwho" data-id="${esc(e.id)}" data-who="${p}" ${String(e.id).startsWith("tmp-") ? "disabled" : ""}>${p === "Els dos" ? "Tots dos" : p}</button>`).join("")}</div>`;
 function addPlan({ taskId, name, who, week, times }, silent) {
   const max = (taskById(taskId) || taskByName(name))?.maxWeek;
   if (max) times = Math.min(times, max);
@@ -658,8 +667,8 @@ function asgSheet(st) {
   }
   if (a.done.length) {
     h += `<div class="sheet-label">Fet</div><div class="menu">${a.done.map((e) => `
-      <div class="done-row"><span>${fits(a.who, e.who) ? "✓" : "↪"} ${DAY_NAMES[dayIdx(e.date)]} ${parse(e.date).getDate()} · ${esc(e.who)}</span>
-      <button class="icon-btn" data-act="dellog" data-id="${esc(e.id)}" title="Desfer">↩️</button></div>`).join("")}</div>`;
+      <div class="done-row"><span>${fits(a.who, e.who) ? "✓" : "↪"} ${DAY_NAMES[dayIdx(e.date)]} ${parse(e.date).getDate()}</span>
+      <span class="done-r">${logWhoSeg(e)}<button class="icon-btn" data-act="dellog" data-id="${esc(e.id)}" title="Desfer">↩️</button></span></div>`).join("")}</div>`;
   }
   h += `<div class="menu" style="margin-top:8px"><div class="sep"></div>`;
   if (a.who !== "Els dos") h += `<button data-act="reassign" data-key="${esc(a.key)}" data-who="${other(a.who)}">🔁 Passar-la a ${other(a.who)} aquesta setmana</button>`;
@@ -745,7 +754,8 @@ function logItemSheet(st) {
   const e = S.data.log.find((x) => x.id === st.id);
   if (!e) return null;
   return `<h4>${esc(e.name)}</h4><div class="sub">${DAY_NAMES[dayIdx(e.date)]} ${parse(e.date).getDate()} · fet per ${esc(e.who)} · ${fmtPts(logPts(e))}${e.note ? ` · ${esc(e.note)}` : ""}</div>
-    <div class="menu"><button data-act="dellog" data-id="${esc(e.id)}">↩️ Desfer (esborrar el registre)</button></div>`;
+    <div class="sheet-label">Qui l'ha fet?</div>${logWhoSeg(e)}
+    <div class="menu" style="margin-top:8px"><button data-act="dellog" data-id="${esc(e.id)}">↩️ Desfer (esborrar el registre)</button></div>`;
 }
 
 // ───────────── accions ─────────────
@@ -784,6 +794,7 @@ const ACT = {
   pickcustom: () => { const n = document.getElementById("search").value.trim(); if (n) pickDo(null, n); },
   logitem: (d) => openSheet({ type: "logitem", id: d.id }),
   dellog: (d) => { closeSheet(); deleteLog(d.id); },
+  logwho: (d) => { const e = S.data.log.find((x) => x.id === d.id); if (e && e.who !== d.who) patchLog(d.id, { who: d.who }); },
   reassign: (d) => {
     const a = S.cur.asg.find((x) => x.key === d.key);
     closeSheet();

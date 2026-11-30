@@ -146,6 +146,7 @@ input,select,textarea{font:inherit;color:inherit}
 .daychips button:disabled{opacity:.3;cursor:default}
 .big-btn{display:block;width:100%;padding:10px;margin-top:14px;font-size:15px;font-weight:500;border-radius:6px}
 .done-row{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;font-size:14px}
+.done-r{display:flex;align-items:center;gap:6px}
 .stepper{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
 .stepper b{min-width:18px;text-align:center;color:var(--text)}
 

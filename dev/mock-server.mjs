@@ -49,6 +49,7 @@ http.createServer(async (req, res) => {
       const t = tasks.find((x) => x.id === b.taskId); if (t && (!t.lastDone || b.date >= t.lastDone)) { t.lastDone = b.date; t.lastWho = b.who; }
       return json(res, 200, { id: e.id });
     }
+    if (p === "/api/log" && req.method === "PATCH") { const e = log.find((x) => x.id === b.id); if (e) Object.assign(e, b.who ? { who: b.who } : {}, b.date ? { date: b.date } : {}); return json(res, 200, { ok: true }); }
     if (p === "/api/log" && req.method === "DELETE") { const i = log.findIndex((x) => x.id === qid); if (i >= 0) log.splice(i, 1); return json(res, 200, { ok: true }); }
     if (p === "/api/plan" && req.method === "POST" && b.auto) {
       const has = plan.some((x) => x.week === b.week && x.auto);
