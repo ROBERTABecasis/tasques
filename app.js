@@ -673,6 +673,18 @@ function pickSheet(st) {
     : `<h4>➕ Apuntar una cosa feta</h4>
        <div class="sheet-label">Quin dia?</div>${dayChips(st, W)}
        <div class="form-row" style="margin:6px 0 10px">${whoSeg(st)}</div>`;
+  if (st.custom) {
+    const c = st.custom;
+    return `${head}
+    <div class="sheet-label">Tasca nova</div>
+    <input class="field" id="customname" value="${esc(c.name)}" style="width:100%">
+    <div class="sheet-label">Quants punts val? (com més feina, més punts)</div>
+    <span class="stepper"><button class="icon-btn" data-act="cpts" data-d="-1" ${c.points <= 0 ? "disabled" : ""}>−</button><b>${fmtPts(c.points)}</b><button class="icon-btn" data-act="cpts" data-d="1" ${c.points >= 20 ? "disabled" : ""}>+</button></span>
+    <div class="sheet-label">Categoria</div>
+    <select class="field" id="customcat">${CATEGORIES.map((x) => `<option ${x === c.category ? "selected" : ""}>${x}</option>`).join("")}</select>
+    <button class="btn primary big-btn" data-act="customok">${st.mode === "plan" ? "Crear i afegir a la setmana" : "Crear i apuntar com a feta"}</button>
+    <button class="btn" data-act="customback" style="width:100%;margin-top:6px">‹ Tornar a la llista</button>`;
+  }
   return `${head}
     <input class="field search" id="search" placeholder="Busca o escriu una tasca nova…" autocomplete="off">
     <div class="menu" id="picklist">
@@ -699,7 +711,7 @@ function filterPick() {
   document.querySelectorAll("#picklist [data-act=pickone]").forEach((b) => (b.style.display = b.dataset.name.includes(q) ? "" : "none"));
   const exact = S.data.tasks.some((t) => norm(t.name) === q);
   document.getElementById("pickcustom").style.display = q && !exact ? "" : "none";
-  document.getElementById("pickcustomlbl").textContent = `“${input.value.trim()}” (1 p, sense catàleg)`;
+  document.getElementById("pickcustomlbl").textContent = `Crear “${input.value.trim()}”…`;
 }
 function pickDo(task, name) {
   const st = S.sheet, W = S.cur;
@@ -776,7 +788,23 @@ const ACT = {
   add: (d) => openSheet({ type: "pick", mode: "plan", who: d.who }),
   extra: () => openSheet({ type: "pick", mode: "done", who: S.me || "Robert" }),
   pickone: (d) => { const t = taskById(d.id); pickDo(t, t.name); },
-  pickcustom: () => { const n = document.getElementById("search").value.trim(); if (n) pickDo(null, n); },
+  pickcustom: () => { const n = document.getElementById("search").value.trim(); if (n) { S.sheet.custom = { name: n, points: 2, category: "Altre" }; refreshSheet(); } },
+  cpts: (d) => { const c = S.sheet.custom; c.name = document.getElementById("customname").value; c.category = document.getElementById("customcat").value; c.points = Math.max(0, Math.min(20, c.points + +d.d)); refreshSheet(); },
+  customback: () => { S.sheet.custom = null; refreshSheet(); },
+  customok: async () => {
+    const st = S.sheet, c = st.custom;
+    const name = document.getElementById("customname").value.trim(), category = document.getElementById("customcat").value;
+    if (!name) return toast("Escriu el nom");
+    const existing = taskByName(name);
+    if (existing) { st.custom = null; return pickDo(existing, existing.name); }
+    closeSheet(); saving(true);
+    try {
+      const r = await api("POST", "task", { name, category, points: c.points });
+      S.data.tasks.push({ id: r.id, name, category, points: c.points, fixedWho: null, fixedTimes: null, maxWeek: null });
+      S.sheet = { ...st, custom: null };
+      pickDo(taskById(r.id), name);
+    } catch (e) { saving(false); toast("⚠️ " + e.message); }
+  },
   logitem: (d) => openSheet({ type: "logitem", id: d.id }),
   dellog: (d) => { closeSheet(); deleteLog(d.id); },
   logwho: (d) => { const e = S.data.log.find((x) => x.id === d.id); if (e && e.who !== d.who) patchLog(d.id, { who: d.who }); },

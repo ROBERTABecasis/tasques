@@ -1,6 +1,6 @@
 // Service worker mínim: fa que l'app sigui instal·lable i que s'obri encara que no hi hagi xarxa.
 // Sempre prova la xarxa primer (així les actualitzacions arriben de seguida); /api mai es desa.
-const CACHE = "tasques-v10";
+const CACHE = "tasques-v11";
 const SHELL = ["/", "/app.js", "/style.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
